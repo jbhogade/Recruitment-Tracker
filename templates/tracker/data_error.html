@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/forms.css' %}">
+{% endblock %}
+
+{% block content %}
+<!-- ------------- Start Code for Damaged data file page ----------------- -->
+<!-- Shown by tracker/middleware.py when data/candidates.json cannot be read. The file is NOT changed. -->
+<section class="panel delete-box" aria-labelledby="problem-title">
+  <h2 id="problem-title" class="panel__title">The candidate data file cannot be read</h2>
+  <p class="delete-box__warning" role="alert">Nothing has been deleted or overwritten. Please follow the steps below to get the data back.</p>
+
+  <p class="muted">File: <code>{{ file_path }}</code></p>
+  <p>It may have been damaged (for example by a power cut or by editing it by hand), or it is empty.</p>
+
+  <h3 class="import__sub">What to do</h3>
+  <ol class="steps">
+    <li>Stop the portal (press CTRL+C in the black window), or ask the IT person to do this.</li>
+    <li>Run <code>python tools/restore_backup.py</code> in the project folder and choose the newest backup. It keeps the damaged file as <code>candidates.json.damaged</code>.</li>
+    <li>Start the portal again.</li>
+  </ol>
+
+  <h3 class="import__sub">Daily backups found</h3>
+  {% if backup_names %}
+    <ul class="delete-box__docs">
+      {% for name in backup_names %}<li><code>data/backups/{{ name }}</code></li>{% endfor %}
+    </ul>
+    <p class="muted">A backup shows the data as it was at the start of that day.</p>
+  {% else %}
+    <p class="muted">No daily backup was found in <code>data/backups/</code>. Look for a copy of the whole <code>data</code> folder that was made with <code>tools/backup_data.py</code>.</p>
+  {% endif %}
+
+  <div class="form__actions"><a class="btn btn--primary" href="">Try again</a></div>
+</section>
+<!-- ------------- End of the code ------------------------------ -->
+{% endblock %}

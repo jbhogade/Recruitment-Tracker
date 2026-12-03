@@ -9,8 +9,11 @@
 #-------------- Start Code for Imports and helpers -----------------
 from collections import Counter
 from datetime import date
+from urllib.parse import urlencode
 
-from . import documents
+from django.urls import reverse
+
+from . import app_settings, documents
 from .data_store import get_candidates
 from .dummy_data import FINAL_STATUSES
 
@@ -25,11 +28,14 @@ def _pct(part, whole):
     return f"{(part / whole * 100) if whole else 0:.1f}"
 
 
-def _bars(counter, limit=None):
-    """Turn a Counter into a sorted list for horizontal bar charts."""
+def _bars(counter, limit=None, field=None):
+    """Turn a Counter into a sorted list for horizontal bar charts.
+    field = name of the Candidates list filter (department, source ...): each bar then links to that filtered list."""
     items = counter.most_common(limit)
     top = items[0][1] if items else 1
-    return [{"label": label, "count": count, "width": _pct(count, top)} for label, count in items]
+    return [{"label": label, "count": count, "width": _pct(count, top),
+             "url": (reverse("tracker:candidates") + "?" + urlencode({field: label})) if field else ""}
+            for label, count in items]
 
 
 def _ctc_text(value):
@@ -92,6 +98,7 @@ def build_dashboard_context(today=None):
     # ---- 3. Upcoming interviews (next 5) ----
     upcoming = [
         {
+            "sr_no": p["sr_no"],
             "name": p["name"],
             "position": p["position"],
             "department": p["department"],
@@ -126,11 +133,12 @@ def build_dashboard_context(today=None):
     ]
 
     # ---- 5. Breakdown bars ----
-    by_department = _bars(Counter(p["department"] for p in people))
-    by_source = _bars(Counter(p["source"] for p in people))
+    by_department = _bars(Counter(p["department"] for p in people), field="department")
+    by_source = _bars(Counter(p["source"] for p in people), field="source")
     experience_counts = Counter(p["experience"] for p in people)
     experience = [
-        {"label": label, "count": experience_counts.get(label, 0), "width": _pct(experience_counts.get(label, 0), total)}
+        {"label": label, "count": experience_counts.get(label, 0), "width": _pct(experience_counts.get(label, 0), total),
+         "url": reverse("tracker:candidates") + "?" + urlencode({"experience": label})}
         for label in ("Fresher", "Experienced")
     ]
 
@@ -139,6 +147,7 @@ def build_dashboard_context(today=None):
                     key=lambda p: p["interview_date"], reverse=True)[:8]
     recent_rows = [
         {
+            "sr_no": p["sr_no"],
             "name": p["name"],
             "position": p["position"],
             "department": p["department"],
@@ -151,7 +160,19 @@ def build_dashboard_context(today=None):
         for p in recent
     ]
 
+    # ---- 7. Things that need attention (shown as a strip at the top; hidden when there is nothing) ----
+    overdue = sum(1 for p in people if p["interview_date"] < today and p["interview_status"] in ("Scheduled", "Rescheduled"))
+    awaiting = sum(1 for p in people if p["interview_status"] == "Completed" and p["final_status"] == "Pending")
+    attention = []
+    if overdue:
+        attention.append({"text": f"{overdue} interview{'s are' if overdue != 1 else ' is'} past the date but still Scheduled or Rescheduled.",
+                          "link": "Update status", "url": reverse("tracker:interviews") + "?range=overdue"})
+    if awaiting:
+        attention.append({"text": f"{awaiting} candidate{'s were' if awaiting != 1 else ' was'} interviewed and still wait{'s' if awaiting == 1 else ''} for a decision (Final Status Pending).",
+                          "link": "See them", "url": reverse("tracker:interviews") + "?range=awaiting"})
+
     return {
+        "attention": attention,
         "today_label": today.strftime("%A, %d %B %Y"),
         "total": total,
         "department_count": len({p["department"] for p in people}),
@@ -169,11 +190,11 @@ def build_dashboard_context(today=None):
 
 #-------------- Start Code for Candidates page: settings, columns and filter fields -----------------
 # Everything below is used ONLY by the Candidates page.
-from urllib.parse import urlencode
 
 from .dummy_data import INTERVIEW_STATUSES
 
-PAGE_SIZE = 15   # rows shown per page on the Candidates page
+PAGE_SIZE = 15                     # rows per page on the Candidates page (default)
+PAGE_SIZES = (15, 25, 50, 100)     # choices offered in the "Rows per page" dropdown
 
 # (key used in the web address ?sort=..., column heading, record key used for sorting)
 # Order = order of the HR Excel sheet. To hide / reorder a column, edit this list
@@ -201,6 +222,8 @@ LIST_COLUMNS = [
 # Dropdown filters: (record key = also the ?name= in the address, label shown to the user)
 FILTER_FIELDS = [
     ("department",       "Department"),
+    ("position",         "Position"),
+    ("education",        "Education"),
     ("final_status",     "Final status"),
     ("interview_status", "Interview status"),
     ("experience",       "Fresher / Experienced"),
@@ -217,6 +240,14 @@ SEARCH_FIELDS = ["name", "contact", "education", "position", "department",
 
 
 #-------------- Start Code for Candidates page: helper functions -----------------
+def _iso_date(text):
+    """'2026-10-31' -> date, anything else -> None."""
+    try:
+        return date.fromisoformat(text.strip())
+    except ValueError:
+        return None
+
+
 def _filter_options(people, key):
     """Distinct values for one dropdown, in a sensible order."""
     if key == "final_status":
@@ -266,12 +297,22 @@ def select_candidates(params, today=None):
     # ---- 1. Read search text and filters from the address ----
     query = params.get("q", "").strip()
     active = {key: params.get(key, "").strip() for key, _ in FILTER_FIELDS if params.get(key, "").strip()}
+    field_filters = dict(active)                      # dropdown filters (exact match on a candidate field)
+
+    # Interview date range (?date_from=2026-10-01&date_to=2026-10-31). Wrong dates are ignored.
+    date_from, date_to = _iso_date(params.get("date_from", "")), _iso_date(params.get("date_to", ""))
+    if date_from:
+        active["date_from"] = date_from.isoformat()
+    if date_to:
+        active["date_to"] = date_to.isoformat()
 
     # ---- 2. Apply search and filters ----
     needle = query.lower()
     matched = [
         p for p in people
-        if all(str(p[key]) == value for key, value in active.items())
+        if all(str(p[key]) == value for key, value in field_filters.items())
+        and (not date_from or p["interview_date"] >= date_from)
+        and (not date_to or p["interview_date"] <= date_to)
         and (not needle or any(needle in str(p[f]).lower() for f in SEARCH_FIELDS))
     ]
 
@@ -293,15 +334,22 @@ def build_candidates_context(params, today=None):
     people, matched, query, active, sort, direction = select_candidates(params, today)
     total_count = len(people)
 
-    # ---- 4. Paging ----
+    # ---- 4. Paging (rows per page: 15 / 25 / 50 / 100) ----
+    standard = app_settings.load()["rows_per_page"]          # the standard number of rows (Settings page)
+    try:
+        per_page = int(params.get("per_page", standard))
+    except ValueError:
+        per_page = standard
+    if per_page not in PAGE_SIZES:
+        per_page = standard
     result_count = len(matched)
-    last_page = max(1, -(-result_count // PAGE_SIZE))          # round up
+    last_page = max(1, -(-result_count // per_page))          # round up
     try:
         page = min(max(int(params.get("page", 1)), 1), last_page)
     except ValueError:
         page = 1
-    first = (page - 1) * PAGE_SIZE
-    page_rows = matched[first:first + PAGE_SIZE]
+    first = (page - 1) * per_page
+    page_rows = matched[first:first + per_page]
 
     # ---- 5. Web-address helpers (keep search / filters / sort when clicking links) ----
     base = {"q": query, **active}
@@ -309,6 +357,8 @@ def build_candidates_context(params, today=None):
 
     def link(**extra):
         data = {**base, "sort": sort, "dir": direction, **extra}
+        if per_page != standard:                        # keep the chosen "rows per page" in every link
+            data["per_page"] = per_page
         return "?" + urlencode(data)
 
     export_query = urlencode({**base, "sort": sort, "dir": direction})   # no page number: export ALL matching rows
@@ -368,6 +418,11 @@ def build_candidates_context(params, today=None):
         "prev_url": link(page=page - 1) if page > 1 else "",
         "next_url": link(page=page + 1) if page < last_page else "",
         "export_query": export_query,
+        "date_from": active.get("date_from", ""),
+        "date_to": active.get("date_to", ""),
+        "per_page": per_page,
+        "page_sizes": PAGE_SIZES,
+        "default_per_page": standard,
         "has_filters": bool(query or active),
         "filter_count": len(active) + (1 if query else 0),
     }

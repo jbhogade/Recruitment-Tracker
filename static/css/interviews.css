@@ -1,0 +1,122 @@
+/* ==========================================================================
+   File : static/css/interviews.css
+   What : Styles used ONLY by the Interviews page
+          (key numbers, view tabs, filters, range buttons, agenda list,
+          update form, calendar). Shared pieces (buttons, chips, panels,
+          pager) come from base.css / candidates.css / forms.css.
+   ========================================================================== */
+
+/*-------------- Start Code for Key numbers -----------------*/
+.iv-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+.iv-stats__item {
+  display: grid; gap: 2px; padding: 14px 18px; color: inherit; text-decoration: none;
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+}
+.iv-stats__item:hover { border-color: var(--text-dim); }
+.iv-stats__item strong { font-size: 28px; line-height: 1.1; letter-spacing: -.01em; }
+.iv-stats__item span { color: var(--text); font-weight: 600; font-size: 14px; }
+.iv-stats__item small { color: var(--text-dim); font-size: 13px; }
+.iv-stats__item.is-alert { border-color: var(--s-rejected); }
+.iv-stats__item.is-alert strong { color: var(--s-rejected); }
+/*-------------- End of the code ------------------------------*/
+
+
+/*-------------- Start Code for View tabs and filters -----------------*/
+.iv-controls { display: flex; flex-wrap: wrap; gap: 14px 24px; align-items: end; justify-content: space-between; padding: 14px 18px; }
+.iv-tabs { display: inline-flex; border: 1px solid var(--line); border-radius: var(--radius-sm); overflow: hidden; }
+.iv-tabs__tab { padding: 8px 18px; color: var(--text-dim); text-decoration: none; font-weight: 600; background: var(--panel-2); }
+.iv-tabs__tab + .iv-tabs__tab { border-left: 1px solid var(--line); }
+.iv-tabs__tab:hover { color: var(--text); }
+.iv-tabs__tab.is-current { background: var(--accent); color: var(--accent-ink); }
+
+.iv-filters { display: flex; flex-wrap: wrap; gap: 12px 14px; align-items: end; }
+.iv-filters label { display: block; font-size: 13px; color: var(--text-dim); margin-bottom: 3px; }
+.iv-filters select { height: 36px; min-width: 150px; padding: 0 10px; font: inherit; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.iv-filters__actions { display: flex; gap: 8px; }
+/*-------------- End of the code ------------------------------*/
+
+
+/*-------------- Start Code for Range buttons -----------------*/
+.iv-ranges { display: flex; flex-wrap: wrap; gap: 8px; }
+.iv-ranges__btn {
+  display: inline-flex; gap: 8px; align-items: center; padding: 6px 12px; text-decoration: none;
+  color: var(--text-dim); background: var(--panel); border: 1px solid var(--line); border-radius: 999px; font-size: 14px;
+}
+.iv-ranges__btn:hover { color: var(--text); border-color: var(--text-dim); }
+.iv-ranges__btn.is-current { color: var(--accent-ink); background: var(--accent); border-color: var(--accent); font-weight: 600; }
+.iv-ranges__count { font-size: 12px; padding: 0 7px; border-radius: 999px; background: color-mix(in srgb, currentColor 18%, transparent); }
+.iv-day { color: var(--text-dim); }
+.iv-day a { color: var(--accent); margin-left: 8px; }
+/*-------------- End of the code ------------------------------*/
+
+
+/*-------------- Start Code for Agenda list -----------------*/
+.iv-day-group { border-top: 1px solid var(--line); }
+.iv-day-group__title { display: flex; gap: 10px; align-items: baseline; margin: 0; padding: 12px 22px 6px; font-size: 15px; font-weight: 650; }
+.iv-day-group__when { color: var(--accent); font-size: 14px; font-weight: 600; }
+.iv-day-group__count { margin-left: auto; font-size: 12px; color: var(--text-dim); background: var(--panel-2); padding: 0 8px; border-radius: 999px; }
+.iv-list { display: grid; }
+.iv { display: grid; grid-template-columns: minmax(200px, 1.6fr) minmax(130px, 1fr) minmax(180px, 1.2fr) auto; gap: 8px 18px; align-items: center; padding: 10px 22px; }
+.iv:hover { background: var(--panel-2); }
+.iv--alert { box-shadow: inset 3px 0 0 var(--s-rejected); }
+.iv__main, .iv__who { display: grid; line-height: 1.35; min-width: 0; }
+.iv__name { color: var(--text); font-weight: 650; text-decoration: none; }
+.iv__name:hover { text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 3px; }
+.iv__sub, .iv__who .muted { font-size: 13px; color: var(--text-dim); }
+.iv__chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.iv__flag { font-size: 12px; font-weight: 700; color: var(--s-rejected); }
+.iv__toggle[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
+
+/* The Update form opens under the interview. Without JavaScript it simply stays visible. */
+.iv__form {
+  grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, 1fr) auto; gap: 12px; align-items: end;
+  padding: 12px; background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius-sm);
+}
+.iv__form[hidden] { display: none; }
+.iv__form .field label { font-size: 13px; color: var(--text-dim); margin-bottom: 3px; }
+.iv__form .field input, .iv__form .field select { height: 36px; }
+.iv__form-actions { display: flex; gap: 8px; }
+.iv-empty { padding: 28px 22px; }
+/*-------------- End of the code ------------------------------*/
+
+
+/*-------------- Start Code for Calendar -----------------*/
+.cal-head { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+.cal-head .panel__title { margin: 0; }
+.cal-head__total { font-size: 14px; font-weight: 400; margin-left: 8px; }
+.cal-nav { display: flex; gap: 8px; }
+.cal { width: 100%; min-width: 760px; border-collapse: collapse; table-layout: fixed; }
+.cal th { padding: 8px; text-align: left; font-size: 13px; color: var(--text-dim); font-weight: 600; border-bottom: 1px solid var(--line); }
+.cal__day { height: 116px; padding: 6px 8px; vertical-align: top; border: 1px solid var(--line); }
+.cal__day.is-out { background: color-mix(in srgb, var(--bg) 45%, transparent); }
+.cal__day.is-out .cal__num { color: var(--text-dim); opacity: .6; }
+.cal__day.is-today { box-shadow: inset 0 0 0 2px var(--accent); }
+.cal__num { display: flex; justify-content: space-between; align-items: center; color: var(--text); text-decoration: none; font-weight: 600; margin-bottom: 4px; }
+.cal__num:hover { color: var(--accent); }
+.cal__count { font-size: 12px; font-weight: 700; padding: 0 7px; border-radius: 999px; color: var(--accent-ink); background: var(--accent); }
+.cal__chip {
+  /* colour comes from the chip--<status> class (base.css); grey only if none is set */
+  display: block; margin-top: 3px; padding: 1px 7px; border-radius: 4px; font-size: 12px; font-weight: 600;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-decoration: none;
+  color: var(--c, var(--text-dim)); background: color-mix(in srgb, var(--c, var(--text-dim)) 16%, transparent);
+}
+.cal__chip:hover { background: color-mix(in srgb, var(--c, var(--text-dim)) 30%, transparent); }
+.cal__more { display: block; margin-top: 3px; font-size: 12px; color: var(--text-dim); text-decoration: none; }
+.cal__more:hover { color: var(--accent); }
+.cal-legend { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; font-size: 13px; }
+/*-------------- End of the code ------------------------------*/
+
+
+/*-------------- Start Code for Interviews on small screens -----------------*/
+@media (max-width: 1100px) {
+  .iv-stats { grid-template-columns: repeat(2, 1fr); }
+  .iv { grid-template-columns: 1fr 1fr; }
+  .iv__form { grid-template-columns: repeat(2, 1fr); }
+  .iv__form-actions { grid-column: 1 / -1; }
+}
+@media (max-width: 560px) {
+  .iv-stats { grid-template-columns: 1fr; }
+  .iv { grid-template-columns: 1fr; padding: 12px 16px; }
+  .iv__form { grid-template-columns: 1fr; }
+}
+/*-------------- End of the code ------------------------------*/

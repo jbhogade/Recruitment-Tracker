@@ -6,15 +6,19 @@
 
 #-------------- Start Code for Imports -----------------
 import re
+import tempfile
+from datetime import datetime
 
 from django.conf import settings
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
-from . import data_store, documents, import_export, notices
-from .candidate_rules import REFERRAL_SOURCE, clean_candidate
+from . import app_settings, backups, data_store, documents, import_export, interviews as interview_schedule, masters, notices, reports as report_logic, system_info
+from .candidate_rules import (OPTION_FIELDS, REFERRAL_SOURCE, STATUS_FIELDS, clean_candidate, clean_interview_update,
+                              clean_status_value)
 from .dummy_data import FINAL_STATUSES, INTERVIEW_STATUSES
 from .candidate_rules import EXPERIENCE_TYPES
 from .file_io import FORMATS
@@ -66,6 +70,13 @@ def candidates(request):
     context["page_title"] = "Candidates"
     context["active_nav"] = "candidates"
     context["notice"] = _notice(request)
+    context["notices_good"], context["notices_bad"] = notices.take(request.GET.get("n", ""))   # e.g. after Delete
+    keep = request.GET.copy()                              # same list page (search / filters / page) to return to
+    for one_time in ("n", "added", "imported", "skipped"):
+        keep.pop(one_time, None)
+    context["here"] = request.path + ("?" + keep.urlencode() if keep else "")
+    context["interview_statuses"] = INTERVIEW_STATUSES
+    context["final_statuses"] = FINAL_STATUSES
     context["export_links"] = _file_links("tracker:candidates_export", context["export_query"])
     context["template_links"] = _file_links("tracker:candidates_template")
     return render(request, "tracker/candidates.html", context)
@@ -104,36 +115,22 @@ def candidates_template(request):
 #-------------- End of the code ------------------------------
 
 
-#-------------- Start Code for Add Candidate page view -----------------
+#-------------- Start Code for Add / Edit Candidate form (shared) -----------------
 _FORM_KEYS = ["name", "education", "department", "position", "experience", "contact", "interview_date",
               "interview_status", "interviewer", "source", "referred_by", "remark", "final_status", "expected_ctc"]
 
 
-def candidate_add(request):
-    """Add Candidate form. Checks every field with the same rules as Import."""
-    values = {"interview_status": "Scheduled", "final_status": "Pending"}
-    errors = {}
-
-    if request.method == "POST":
-        values = {key: request.POST.get(key, "").strip() for key in _FORM_KEYS}
-        clean, errors = clean_candidate(values)
-        if not errors:
-            known = data_store.existing_keys()
-            key = (data_store.contact_digits(clean["contact"]), clean["interview_date"])
-            if key in known:
-                errors["contact"] = f"This contact number already has an interview on this date (Sr. No. {known[key]})."
-        if not errors:
-            saved = data_store.add_candidate(clean)
-            if _has_document_rows(request):          # documents were attached: show the details page
-                good, bad = _save_documents(request, saved["sr_no"])
-                good.insert(0, f"Candidate added: {saved['name']} (Sr. No. {saved['sr_no']}).")
-                token = notices.stash(good, bad)
-                return redirect(f"{reverse('tracker:candidate_detail', args=[saved['sr_no']])}?n={token}")
-            return redirect(f"{reverse('tracker:candidates')}?added={saved['sr_no']}")
-
+def _render_form(request, values, errors, person=None, version="", form_error="", good=None, bad=None):
+    """Show the candidate form. person=None means Add, otherwise Edit of that candidate."""
     return render(request, "tracker/candidate_form.html", {
-        "page_title": "Add candidate",
+        "notices_good": good or [],
+        "notices_bad": bad or [],
+        "page_title": f"Edit candidate: {person['name']}" if person else "Add candidate",
         "active_nav": "candidates",
+        "is_edit": person is not None,
+        "person": person,
+        "version": version,
+        "form_error": form_error,
         "values": values,
         "errors": errors,
         "error_count": len(errors),
@@ -143,6 +140,108 @@ def candidate_add(request):
         "final_statuses": FINAL_STATUSES,
         "option_lists": data_store.option_lists(values),   # dropdown choices (values typed before an error are kept)
         **_document_context(),
+    })
+
+
+def _duplicate_error(clean, own_sr_no=None):
+    """Same contact number + same interview date as ANOTHER candidate = duplicate. Returns message or ''."""
+    known = data_store.existing_keys()
+    key = (data_store.contact_digits(clean["contact"]), clean["interview_date"])
+    if key in known and known[key] != own_sr_no:
+        return f"This contact number already has an interview on this date (Sr. No. {known[key]})."
+    return ""
+#-------------- End of the code ------------------------------
+
+
+#-------------- Start Code for Add Candidate page view -----------------
+def candidate_add(request):
+    """Add Candidate form. Checks every field with the same rules as Import."""
+    values = {"interview_status": "Scheduled", "final_status": "Pending"}
+    errors = {}
+
+    if request.method == "POST":
+        values = {key: request.POST.get(key, "").strip() for key in _FORM_KEYS}
+        clean, errors = clean_candidate(values)
+        if not errors and (message := _duplicate_error(clean)):
+            errors["contact"] = message
+        if not errors:
+            saved = data_store.add_candidate(clean)
+            good, bad = [f"Candidate added: {saved['name']} (Sr. No. {saved['sr_no']})."], []
+            if _has_document_rows(request):
+                more_good, bad = _save_documents(request, saved["sr_no"])
+                good += more_good
+            if request.POST.get("save_and_new"):         # "Save and add another": back to an empty form with a message
+                return redirect(f"{reverse('tracker:candidate_add')}?n={notices.stash(good, bad)}")
+            if _has_document_rows(request):              # documents were attached: show the details page
+                return redirect(f"{reverse('tracker:candidate_detail', args=[saved['sr_no']])}?n={notices.stash(good, bad)}")
+            return redirect(f"{reverse('tracker:candidates')}?added={saved['sr_no']}")
+
+    good, bad = notices.take(request.GET.get("n", "")) if request.method != "POST" else ([], [])
+    return _render_form(request, values, errors, good=good, bad=bad)
+#-------------- End of the code ------------------------------
+
+
+#-------------- Start Code for Edit Candidate page view -----------------
+def _values_from_person(person):
+    """Saved candidate -> text values for the form fields."""
+    return {
+        "name": person["name"], "education": person["education"], "department": person["department"],
+        "position": person["position"], "experience": person["experience"], "contact": person["contact"],
+        "interview_date": person["interview_date"].isoformat(),
+        "interview_status": person["interview_status"],
+        "interviewer": "" if person["interviewer"] == "Not assigned" else person["interviewer"],
+        "source": "" if person["source"] == "Not specified" else person["source"],
+        "referred_by": person["referred_by"], "remark": person["remark"],
+        "final_status": person["final_status"], "expected_ctc": _ctc_text(person["expected_ctc"]),
+    }
+
+
+def candidate_edit(request, sr_no):
+    """Edit Candidate form: same fields and rules as Add. Documents are managed on the details page.
+    A hidden "version" stops one user overwriting changes another user made while this form was open."""
+    person = _candidate_or_404(sr_no)
+
+    if request.method != "POST":
+        return _render_form(request, _values_from_person(person), {}, person, version=data_store.record_version(sr_no))
+
+    values = {key: request.POST.get(key, "").strip() for key in _FORM_KEYS}
+    version = request.POST.get("version", "")
+    clean, errors = clean_candidate(values)
+    if not errors and (message := _duplicate_error(clean, own_sr_no=sr_no)):
+        errors["contact"] = message
+
+    form_error = ""
+    if not errors and version != data_store.record_version(sr_no):
+        form_error = ("Somebody changed this candidate while you were editing (for example an interview update). "
+                      "Nothing was saved. Open the candidate again to see the latest data, then make your change again.")
+    if not errors and not form_error:
+        clean.pop("month_year", None)                     # calculated again from the interview date
+        data_store.update_candidate(sr_no, clean)
+        token = notices.stash([f"Candidate updated: {clean['name']} (Sr. No. {sr_no})."])
+        return redirect(f"{reverse('tracker:candidate_detail', args=[sr_no])}?n={token}")
+    return _render_form(request, values, errors, person, version=version, form_error=form_error)
+#-------------- End of the code ------------------------------
+
+
+#-------------- Start Code for Delete Candidate page view -----------------
+def candidate_delete(request, sr_no):
+    """Delete a candidate. GET shows a confirmation page (nothing is deleted). POST deletes the
+    candidate AND all of the candidate's documents, then returns to the list."""
+    person = _candidate_or_404(sr_no)
+
+    if request.method == "POST":
+        data_store.delete_candidate(sr_no)
+        removed_docs = documents.delete_all_for_candidate(sr_no)
+        text = f"Candidate deleted: {person['name']} (Sr. No. {sr_no})"
+        text += f" and {removed_docs} document{'s' if removed_docs != 1 else ''}." if removed_docs else "."
+        return redirect(f"{reverse('tracker:candidates')}?n={notices.stash([text])}")
+
+    return render(request, "tracker/candidate_delete.html", {
+        "page_title": f"Delete candidate: {person['name']}",
+        "active_nav": "candidates",
+        "person": person,
+        "fields": build_candidate_detail(person),
+        "docs": documents.list_documents(sr_no),
     })
 #-------------- End of the code ------------------------------
 
@@ -319,4 +418,219 @@ def document_delete(request, sr_no, doc_id):
     else:
         token = notices.stash(bad=["That document was not found. It may already have been deleted."])
     return redirect(f"{reverse('tracker:candidate_detail', args=[sr_no])}?n={token}#documents")
+#-------------- End of the code ------------------------------
+
+
+#-------------- Start Code for Interviews page (schedule) -----------------
+def interviews(request):
+    """Interviews page: Agenda (grouped by day) or Calendar (one month), with filters and quick Update."""
+    keep = request.GET.copy()
+    keep.pop("n", None)                                   # one-time message token is not part of the page address
+    here = request.path + ("?" + keep.urlencode() if keep else "")
+    context = interview_schedule.build_interviews_context(request.GET, here=here)
+    good, bad = notices.take(request.GET.get("n", ""))
+    context.update({"page_title": "Interviews", "active_nav": "interviews", "notices_good": good, "notices_bad": bad})
+    return render(request, "tracker/interviews.html", context)
+
+
+def _safe_return_url(request, prefixes=("/interviews/",), default="tracker:interviews"):
+    """Where to go after Update / quick status change: only pages inside this portal that start with one
+    of `prefixes` (never another website)."""
+    target = request.POST.get("next", "")
+    if target.startswith(prefixes) and url_has_allowed_host_and_scheme(target, allowed_hosts=None):
+        return target.split("#")[0]
+    return reverse(default)
+
+
+@require_POST
+def interview_update(request, sr_no):
+    """Quick update of one interview: date, interview status, interviewer and final status.
+    (All other candidate fields stay as they are; the full Edit page comes later.)"""
+    person = _candidate_or_404(sr_no)
+    clean, errors = clean_interview_update({key: request.POST.get(key, "") for key in
+                                            ("interview_date", "interview_status", "interviewer", "final_status")})
+    if not errors:                                        # moving to a date where this contact already has an interview?
+        known = data_store.existing_keys()
+        key = (data_store.contact_digits(person["contact"]), clean["interview_date"])
+        if known.get(key, sr_no) != sr_no:
+            errors["interview_date"] = f"This contact number already has an interview on that date (Sr. No. {known[key]})."
+
+    if errors:
+        token = notices.stash(bad=[f"{person['name']} was not updated: {message}" for message in errors.values()])
+    else:
+        data_store.update_candidate(sr_no, clean)
+        token = notices.stash([
+            f"Interview updated: {person['name']} - {clean['interview_date'].strftime('%d %b %Y')}, "
+            f"{clean['interview_status']}, final status {clean['final_status']}."])
+    target = _safe_return_url(request)
+    return redirect(f"{target}{'&' if '?' in target else '?'}n={token}")
+#-------------- End of the code ------------------------------
+
+
+#-------------- Start Code for Quick status change (Actions menu on the Candidates list) -----------------
+@require_POST
+def candidate_status(request, sr_no):
+    """Change ONE status of a candidate with one click: Interview Status or Final Status.
+    Nothing else on the candidate changes."""
+    person = _candidate_or_404(sr_no)
+    field = request.POST.get("field", "")
+    value = clean_status_value(field, request.POST.get("value", ""))
+    target = _safe_return_url(request, prefixes=("/candidates/", "/interviews/"), default="tracker:candidates")
+
+    if value is None:
+        token = notices.stash(bad=["That status is not allowed. Nothing was changed."])
+    else:
+        label = STATUS_FIELDS[field][0]
+        if person[field] == value:
+            token = notices.stash([f"{person['name']}: {label} is already {value}."])
+        else:
+            data_store.update_candidate(sr_no, {field: value})
+            token = notices.stash([f"Status updated: {person['name']} - {label}: {person[field]} \u2192 {value}."])
+    return redirect(f"{target}{'&' if '?' in target else '?'}n={token}")
+#-------------- End of the code ------------------------------
+
+
+#-------------- Start Code for Departments & Positions page (master lists) -----------------
+def departments(request):
+    """Master Lists: see how each name of the dropdown lists is used, add new ones, rename, merge duplicates,
+    delete unused ones. Tabs: Departments & Positions, Education, Reference / Source, Interviewers, Referring employees."""
+    good, bad = notices.take(request.GET.get("n", ""))
+    context = masters.build_masters_context(request.GET.get("tab", "departments"), request.GET.get("sort", "name"),
+                                            request.GET.get("show", "all"))
+    for panel in context["panels"]:
+        panel["limit"] = OPTION_FIELDS[panel["kind"]][1]
+    context.update({"page_title": "Master Lists", "active_nav": "departments", "notices_good": good, "notices_bad": bad})
+    return render(request, "tracker/departments.html", context)
+
+
+def _master_field(kind):
+    """'department' / 'position' from the web address, or 404."""
+    if kind not in masters.MASTER_LISTS:
+        raise Http404("No such list")
+    return kind
+
+
+def _back_to_masters(kind, good=None, bad=None):
+    token = notices.stash(good, bad)
+    return redirect(f"{reverse('tracker:departments')}?tab={masters.tab_of(kind)}&n={token}#{kind}")
+
+
+@require_POST
+def master_add(request, kind):
+    """Add a new department / position (same list the (+) button on the Add form uses)."""
+    field = _master_field(kind)
+    value, existed, error = data_store.add_option(field, request.POST.get("name", ""))
+    label = masters.MASTER_LISTS[field]["label"]
+    if error:
+        return _back_to_masters(field, bad=[error])
+    if existed:
+        return _back_to_masters(field, bad=[f"\u201c{value}\u201d already exists."])
+    return _back_to_masters(field, good=[f"{label} added: {value}."])
+
+
+@require_POST
+def master_rename(request, kind):
+    """Rename a department / position everywhere (all candidates that use it change too)."""
+    field = _master_field(kind)
+    old, new = request.POST.get("old", ""), request.POST.get("new", "")
+    changed, error = data_store.rename_option_value(field, old, new)
+    if error:
+        return _back_to_masters(field, bad=[error])
+    label = masters.MASTER_LISTS[field]["label"]
+    return _back_to_masters(field, good=[f"{label} renamed: {old} \u2192 {data_store.clean_text(new)}"
+                                         f" ({changed} candidate{'s' if changed != 1 else ''} updated)."])
+
+
+@require_POST
+def master_merge(request, kind):
+    """Move every candidate from one department / position to another and remove the first."""
+    field = _master_field(kind)
+    old, target = request.POST.get("old", ""), request.POST.get("target", "")
+    moved, error = data_store.merge_option_values(field, old, target)
+    if error:
+        return _back_to_masters(field, bad=[error])
+    label = masters.MASTER_LISTS[field]["label"]
+    return _back_to_masters(field, good=[f"{label} merged: {old} \u2192 {target} "
+                                         f"({moved} candidate{'s' if moved != 1 else ''} moved, \u201c{old}\u201d removed)."])
+
+
+@require_POST
+def master_delete(request, kind):
+    """Delete a department / position that no candidate uses."""
+    field = _master_field(kind)
+    old = request.POST.get("old", "")
+    error = data_store.delete_option_value(field, old)
+    if error:
+        return _back_to_masters(field, bad=[error])
+    return _back_to_masters(field, good=[f"{masters.MASTER_LISTS[field]['label']} deleted: {old}."])
+#-------------- End of the code ------------------------------
+
+
+#-------------- Start Code for "form expired" page (security token missing) -----------------
+def csrf_failure(request, reason=""):
+    """Friendly page instead of a technical error when a form is sent without a valid security token."""
+    return render(request, "403_csrf.html", status=403)
+#-------------- End of the code ------------------------------
+
+
+#-------------- Start Code for Reports page and its export -----------------
+def reports(request):
+    """Reports: key numbers, hiring funnel and one table grouped by department / position / source /
+    interviewer / referring employee / month, for a chosen period."""
+    context = report_logic.build_reports_context(request.GET)
+    context.update({"page_title": "Reports", "active_nav": "reports",
+                    "export_links": _file_links("tracker:reports_export", context["export_query"])})
+    return render(request, "tracker/reports.html", context)
+
+
+def reports_export(request):
+    """Download the table that is shown on the Reports page (CSV, XLSX or XLS), with a Total row."""
+    kind = _requested_format(request)
+    data, headings, rows = report_logic.export_table(request.GET)
+    content = import_export.write_table(kind, headings, rows, number_columns=(len(headings) - 1,))     # only the CTC column needs decimals
+    return _download(content, kind, import_export.file_name(f"Report_{data['group']}", kind))
+#-------------- End of the code ------------------------------
+
+
+#-------------- Start Code for Settings page -----------------
+def _settings_page(request, values=None, errors=None):
+    """Show the Settings page. values / errors are given when a save was refused (typed values are kept)."""
+    good, bad = notices.take(request.GET.get("n", ""))
+    current = values or app_settings.load()
+    return render(request, "tracker/settings.html", {
+        "page_title": "Settings", "active_nav": "settings",
+        "notices_good": good, "notices_bad": bad,
+        "values": current, "errors": errors or {}, "error_count": len(errors or {}),
+        "standard": app_settings.DEFAULTS,
+        "page_sizes": app_settings.PAGE_SIZES,
+        "data": system_info.data_overview(),
+        "system": system_info.system_overview(),
+    }, status=200)
+
+
+def settings_page(request):
+    """Settings: portal name, team name, default theme, default rows per page; what is saved and the backup;
+    system facts."""
+    return _settings_page(request)
+
+
+@require_POST
+def settings_save(request):
+    """Save the four editable settings (nothing is saved while any value is wrong)."""
+    values = {key: request.POST.get(key, "") for key in app_settings.DEFAULTS}
+    clean, errors = app_settings.save(values)
+    if errors:
+        return _settings_page(request, values=values, errors=errors)
+    token = notices.stash(["Settings saved."])
+    return redirect(f"{reverse('tracker:settings')}?n={token}")
+
+
+@require_POST
+def settings_backup(request):
+    """Download one zip with everything the portal saved (candidates, documents, settings, daily copies)."""
+    handle = tempfile.TemporaryFile()                  # removed automatically when the download is finished
+    backups.write_backup_zip(handle)
+    handle.seek(0)
+    name = f"RecruitmentTracker_data_{datetime.now():%Y-%m-%d_%H-%M-%S}.zip"
+    return FileResponse(handle, as_attachment=True, filename=name, content_type="application/zip")
 #-------------- End of the code ------------------------------

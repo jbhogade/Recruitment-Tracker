@@ -15,11 +15,14 @@ import json
 import os
 import re
 import secrets
+import shutil
 import threading
 import zipfile
 from datetime import datetime
 
 from django.conf import settings
+
+from . import backups
 
 _LOCK = threading.RLock()
 #-------------- End of the code ------------------------------
@@ -132,6 +135,7 @@ def _read_all():
 
 def _write_all(items):
     path = _list_file()
+    backups.snapshot(path)
     temp = path.with_suffix(".tmp")
     with open(temp, "w", encoding="utf-8") as handle:
         json.dump(items, handle, ensure_ascii=False, indent=1)
@@ -160,7 +164,9 @@ def human_size(size):
         return f"{size} bytes"
     if size < 1024 * 1024:
         return f"{size / 1024:.1f} KB"
-    return f"{size / (1024 * 1024):.1f} MB"
+    if size < 1024 * 1024 * 1024:
+        return f"{size / (1024 * 1024):.1f} MB"
+    return f"{size / (1024 * 1024 * 1024):.1f} GB"
 
 
 def list_documents(sr_no):
@@ -242,4 +248,16 @@ def delete_document(sr_no, doc_id):
         _write_all([i for i in _read_all() if i["id"] != doc_id])
         file_path(record).unlink(missing_ok=True)
     return record
+
+
+def delete_all_for_candidate(sr_no):
+    """Remove every document of a candidate (list entries and the files). Used when a candidate is deleted.
+    Returns how many documents were removed."""
+    with _LOCK:
+        items = _read_all()
+        mine = [i for i in items if i["sr_no"] == int(sr_no)]
+        if mine:
+            _write_all([i for i in items if i["sr_no"] != int(sr_no)])
+        shutil.rmtree(settings.DATA_DIR / "documents" / f"{int(sr_no):06d}", ignore_errors=True)
+    return len(mine)
 #-------------- End of the code ------------------------------

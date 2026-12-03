@@ -1,0 +1,71 @@
+/* ==========================================================================
+   File : static/css/masters.css
+   What : Styles used ONLY by the Departments & Positions page
+          (key numbers, two list panels, add form, manage row).
+   ========================================================================== */
+
+/*-------------- Start Code for Key numbers -----------------*/
+.m-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; }
+.m-stats__item { display: grid; gap: 2px; padding: 14px 18px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
+.m-stats__item strong { font-size: 28px; line-height: 1.1; letter-spacing: -.01em; }
+.m-stats__item span { font-weight: 600; font-size: 14px; }
+.m-stats__item small { color: var(--text-dim); font-size: 13px; }
+.m-stats__item.is-note { border-color: var(--s-pending); }
+.m-stats__item.is-note strong { color: var(--s-pending); }
+/*-------------- End of the code ------------------------------*/
+
+
+/*-------------- Start Code for The two list panels -----------------*/
+.masters-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: start; }
+.masters-grid > * { min-width: 0; }                      /* a wide table scrolls inside its panel, it must not widen the page */
+.masters-add { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 8px; }
+.masters-add input { flex: 1 1 220px; height: 40px; padding: 0 12px; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.masters-add input:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent); }
+.masters-note { margin: 0 0 8px; }
+.masters-table { min-width: 560px; }
+.masters-table .col-actions { text-align: right; white-space: nowrap; }
+.masters-table th[scope="row"] { font-weight: 650; }
+/*-------------- End of the code ------------------------------*/
+
+
+/*-------------- Start Code for Manage row (rename / merge / delete) -----------------*/
+/* Hidden until "Manage" is pressed; without JavaScript it simply stays open. */
+.masters-manage[hidden] { display: none; }
+.masters-manage > td { background: var(--panel-2); padding: 14px 16px; }
+.masters-manage__forms { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 24px; }
+.masters-manage label, .masters-manage__label { display: block; font-size: 13px; font-weight: 600; color: var(--text-dim); margin-bottom: 4px; }
+.masters-manage__row { display: flex; gap: 8px; }
+.masters-manage__row input, .masters-manage__row select { flex: 1 1 auto; min-width: 0; height: 36px; padding: 0 10px; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.masters-manage .field__hint { margin-top: 4px; }
+.doc-link { color: var(--accent); text-decoration: none; font-weight: 600; }
+.doc-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+/*-------------- End of the code ------------------------------*/
+
+
+/*-------------- Start Code for Departments page on smaller screens -----------------*/
+@media (max-width: 1400px) { .masters-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 1000px) { .m-stats { grid-template-columns: repeat(2, 1fr); } .masters-manage__forms { grid-template-columns: 1fr; } }
+@media (max-width: 560px)  { .m-stats { grid-template-columns: 1fr; } }
+/*-------------- End of the code ------------------------------*/
+.masters-manage__row .btn { white-space: nowrap; }
+
+
+/*-------------- Start Code for Tabs, sort / show choice, search, unused tag -----------------*/
+.m-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+.m-tabs__tab { display: inline-flex; gap: 8px; align-items: center; padding: 8px 16px; text-decoration: none; color: var(--text-dim); background: var(--panel); border: 1px solid var(--line); border-radius: 999px; font-weight: 600; }
+.m-tabs__tab:hover { color: var(--text); border-color: var(--text-dim); }
+.m-tabs__tab.is-current { color: var(--accent-ink); background: var(--accent); border-color: var(--accent); }
+.m-tabs__badge { font-size: 12px; font-weight: 600; padding: 0 8px; border-radius: 999px; background: color-mix(in srgb, currentColor 18%, transparent); }
+
+.m-controls { display: flex; flex-wrap: wrap; gap: 14px; align-items: end; }
+.m-controls label { display: block; font-size: 13px; color: var(--text-dim); margin-bottom: 3px; }
+.m-controls select { height: 36px; min-width: 200px; padding: 0 10px; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius-sm); }
+
+.masters-grid.is-single { grid-template-columns: minmax(0, 1fr); }
+.masters-search[hidden] { display: none; }
+.masters-search { margin-bottom: 8px; }
+.masters-search input { width: 100%; max-width: 420px; height: 36px; padding: 0 12px; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.m-unused { margin-left: 8px; padding: 1px 8px; font-size: 12px; font-weight: 600; border-radius: 999px; color: var(--s-pending); background: color-mix(in srgb, var(--s-pending) 16%, transparent); }
+.masters-protected { margin: 0; color: var(--text-dim); }
+[data-master-row][hidden] { display: none; }
+/*-------------- End of the code ------------------------------*/

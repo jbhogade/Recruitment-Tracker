@@ -21,6 +21,15 @@ THEMES = [
 
 #-------------- Start Code for Context processor function -----------------
 def themes(request):
-    """Make the theme list and app name available in every template."""
-    return {"THEMES": THEMES, "APP_NAME": "Recruitment Tracker"}
+    """Make the theme list, portal name, team name and default theme available in every template.
+    (The names and the default theme can be changed on the Settings page.)"""
+    from . import app_settings                      # imported here: app_settings itself needs THEMES from this file
+    current = app_settings.load()
+    return {
+        "THEMES": THEMES,
+        "APP_NAME": current["portal_name"],
+        "TEAM_NAME": current["team_name"],
+        "APP_INITIALS": app_settings.initials(current["portal_name"]),
+        "DEFAULT_THEME": current["default_theme"],
+    }
 #-------------- End of the code ------------------------------

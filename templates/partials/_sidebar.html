@@ -4,10 +4,10 @@
      NOTE: never write template tags inside HTML comments - Django still runs them. -->
 <aside class="sidebar" aria-label="Main navigation">
   <div class="brand">
-    <span class="brand__mark" aria-hidden="true">RT</span>
+    <span class="brand__mark" aria-hidden="true">{{ APP_INITIALS|default:"RT" }}</span>
     <div class="brand__text">
-      <strong>Recruitment Tracker</strong>
-      <span>HR Team</span>
+      <strong>{{ APP_NAME|default:"Recruitment Tracker" }}</strong>
+      <span>{{ TEAM_NAME|default:"HR Team" }}</span>
     </div>
   </div>
 
@@ -22,10 +22,22 @@
        href="{% url 'tracker:candidates' %}"{% if active_nav == 'candidates' %} aria-current="page"{% endif %}>
       Candidates
     </a>
-    <span class="nav__item is-planned" aria-disabled="true">Interviews <small>Planned</small></span>
-    <span class="nav__item is-planned" aria-disabled="true">Departments <small>Planned</small></span>
-    <span class="nav__item is-planned" aria-disabled="true">Reports <small>Planned</small></span>
-    <span class="nav__item is-planned" aria-disabled="true">Settings <small>Planned</small></span>
+    <a class="nav__item {% if active_nav == 'interviews' %}is-active{% endif %}"
+       href="{% url 'tracker:interviews' %}"{% if active_nav == 'interviews' %} aria-current="page"{% endif %}>
+      Interviews
+    </a>
+    <a class="nav__item {% if active_nav == 'departments' %}is-active{% endif %}"
+       href="{% url 'tracker:departments' %}"{% if active_nav == 'departments' %} aria-current="page"{% endif %}>
+      Master Lists
+    </a>
+    <a class="nav__item {% if active_nav == 'reports' %}is-active{% endif %}"
+       href="{% url 'tracker:reports' %}"{% if active_nav == 'reports' %} aria-current="page"{% endif %}>
+      Reports
+    </a>
+    <a class="nav__item {% if active_nav == 'settings' %}is-active{% endif %}"
+       href="{% url 'tracker:settings' %}"{% if active_nav == 'settings' %} aria-current="page"{% endif %}>
+      Settings
+    </a>
   </nav>
 
   <p class="sidebar__note">Test data only. Saved in a local file, no database yet.</p>

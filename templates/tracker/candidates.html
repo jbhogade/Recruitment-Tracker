@@ -11,6 +11,8 @@
 {% if notice %}
   <p class="notice" role="status">{{ notice }}</p>
 {% endif %}
+{% for m in notices_good %}<p class="notice" role="status">{{ m }}</p>{% endfor %}
+{% for m in notices_bad %}<p class="notice notice--error" role="alert">{{ m }}</p>{% endfor %}
 <!-- ------------- End of the code ------------------------------ -->
 
 <!-- ------------- Start Code for Search and filter bar ----------------- -->
@@ -38,6 +40,24 @@
         </select>
       </div>
     {% endfor %}
+
+    <!-- Interview date range: shows only candidates whose interview date is inside it -->
+    <div class="filters__field">
+      <label for="date_from">Interview date from</label>
+      <input type="date" id="date_from" name="date_from" value="{{ date_from }}" data-autosubmit>
+    </div>
+    <div class="filters__field">
+      <label for="date_to">Interview date to</label>
+      <input type="date" id="date_to" name="date_to" value="{{ date_to }}" data-autosubmit>
+    </div>
+
+    <!-- Not a filter: how many candidates are shown on one page -->
+    <div class="filters__field">
+      <label for="per_page">Rows per page</label>
+      <select id="per_page" name="per_page" data-autosubmit data-default="{{ default_per_page }}">
+        {% for n in page_sizes %}<option value="{{ n }}"{% if n == per_page %} selected{% endif %}>{{ n }}</option>{% endfor %}
+      </select>
+    </div>
 
     <div class="filters__actions">
       <button type="submit" class="btn btn--primary">Apply</button>
@@ -101,6 +121,7 @@
               <a href="{{ c.url }}" title="Sort by {{ c.label }}">{{ c.label }}<span class="sort-arrow" aria-hidden="true">{{ c.arrow }}</span></a>
             </th>
           {% endfor %}
+          <th scope="col" class="col-actions">Actions</th>
         </tr>
       </thead>
       <tbody>
@@ -123,10 +144,22 @@
             <td><span class="chip chip--{{ r.final_slug }}">{{ r.final_status }}</span></td>
             <td class="num">{{ r.ctc }}</td>
             <td>{% if r.doc_count %}<a class="doc-link" href="{% url 'tracker:candidate_detail' r.sr_no %}#documents">{{ r.doc_count }} file{{ r.doc_count|pluralize }}</a>{% else %}&ndash;{% endif %}</td>
+            <td class="col-actions">
+              <!-- Actions menu button (opens the shared menu below). Without JavaScript the plain links stay visible. -->
+              <button type="button" class="btn btn--small act-btn" data-row-actions hidden
+                      aria-haspopup="menu" aria-expanded="false" aria-controls="row-menu"
+                      aria-label="Actions for {{ r.name }}"
+                      data-sr="{{ r.sr_no }}" data-name="{{ r.name }}"
+                      data-interview="{{ r.interview_status }}" data-final="{{ r.final_status }}" data-docs="{{ r.doc_count }}">Actions <span aria-hidden="true">&#9662;</span></button>
+              <span class="act-fallback">
+                <a class="act-link" href="{% url 'tracker:candidate_edit' r.sr_no %}">Edit</a>
+                <a class="act-link act-link--danger" href="{% url 'tracker:candidate_delete' r.sr_no %}">Delete</a>
+              </span>
+            </td>
           </tr>
         {% empty %}
           <tr>
-            <td colspan="17" class="empty-state">
+            <td colspan="18" class="empty-state">
               No candidates match your search. Try fewer words or
               <a href="{% url 'tracker:candidates' %}">clear all filters</a>.
             </td>
@@ -150,6 +183,41 @@
       {% if next_url %}<a class="pager__link" href="{{ next_url }}">Next</a>{% else %}<span class="pager__link is-off">Next</span>{% endif %}
     </nav>
   {% endif %}
+  <!-- ------------- End of the code ------------------------------ -->
+
+  <!-- ------------- Start Code for Actions menu (one menu shared by every row) ----------------- -->
+  <!-- static/js/candidates.js fills it for the row whose Actions button was pressed: it sets the links
+       (987654321 is replaced by the candidate's Sr. No.), ticks the current statuses and opens the menu
+       next to the button. Choosing a status sends it to tracker/views.py -> candidate_status. -->
+  <div id="row-menu" class="row-menu" role="menu" aria-label="Candidate actions" hidden>
+    <p class="row-menu__title" data-menu-title></p>
+
+    <a role="menuitem" class="row-menu__item" data-url="{% url 'tracker:candidate_detail' 987654321 %}">View details</a>
+    <a role="menuitem" class="row-menu__item" data-url="{% url 'tracker:candidate_edit' 987654321 %}">Edit candidate</a>
+    <a role="menuitem" class="row-menu__item" data-url="{% url 'tracker:candidate_detail' 987654321 %}#documents">Documents <span data-menu-docs class="muted"></span></a>
+
+    <p class="row-menu__heading">Interview status</p>
+    {% for st in interview_statuses %}
+      <button type="button" role="menuitemradio" aria-checked="false" class="row-menu__item"
+              data-field="interview_status" data-value="{{ st }}">{{ st }}</button>
+    {% endfor %}
+
+    <p class="row-menu__heading">Final status</p>
+    {% for st in final_statuses %}
+      <button type="button" role="menuitemradio" aria-checked="false" class="row-menu__item"
+              data-field="final_status" data-value="{{ st }}">{{ st }}</button>
+    {% endfor %}
+
+    <hr class="row-menu__line">
+    <a role="menuitem" class="row-menu__item row-menu__item--danger" data-url="{% url 'tracker:candidate_delete' 987654321 %}">Delete candidate</a>
+
+    <form id="row-status-form" method="post" data-url="{% url 'tracker:candidate_status' 987654321 %}">
+      {% csrf_token %}
+      <input type="hidden" name="field" value="">
+      <input type="hidden" name="value" value="">
+      <input type="hidden" name="next" value="{{ here }}">
+    </form>
+  </div>
   <!-- ------------- End of the code ------------------------------ -->
 </section>
 <!-- ------------- End of the code ------------------------------ -->

@@ -1,0 +1,14 @@
+# ==========================================================================
+# File : .gitattributes
+# What : Keeps line endings correct on every PC:
+#        normal text files use Unix endings (LF), Windows batch files MUST use
+#        Windows endings (CRLF), otherwise run_server.bat can misbehave.
+# ==========================================================================
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.pdf binary
+*.png binary
+*.jpg binary
+*.xlsx binary
+*.xls binary

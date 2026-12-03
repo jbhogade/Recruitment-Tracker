@@ -1,0 +1,207 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/forms.css' %}">
+<link rel="stylesheet" href="{% static 'css/candidates.css' %}">
+<link rel="stylesheet" href="{% static 'css/reports.css' %}">
+{% endblock %}
+
+{% block content %}
+
+<!-- ------------- Start Code for Print heading (visible only when printing) ----------------- -->
+<div class="print-only">
+  <h2>{{ APP_NAME }} &ndash; {{ TEAM_NAME }}: recruitment report &ndash; {{ group_title|lower }}</h2>
+  <p>Period: {{ period_text }}{% if department %} &middot; Department: {{ department }}{% endif %}{% if source %} &middot; Source: {{ source }}{% endif %}</p>
+</div>
+<!-- ------------- End of the code ------------------------------ -->
+
+
+<!-- ------------- Start Code for Period and filters ----------------- -->
+<!-- A normal web form (method GET): the choices are in the web address, so a report can be bookmarked or shared.
+     Logic: tracker/reports.py -->
+<section class="panel r-controls no-print" aria-label="Period and filters">
+  <form method="get" action="{% url 'tracker:reports' %}" id="report-form">
+    <input type="hidden" name="group" value="{{ group }}">
+    {% if sort %}<input type="hidden" name="sort" value="{{ sort }}"><input type="hidden" name="dir" value="{{ dir }}">{% endif %}
+
+    <div>
+      <label for="r-period">Period (by interview date)</label>
+      <select id="r-period" name="period" data-autosubmit>
+        {% for key, label in periods %}<option value="{{ key }}"{% if key == period %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+    </div>
+    <div data-custom-dates>
+      <label for="r-from">From</label>
+      <input type="date" id="r-from" name="date_from" value="{{ date_from }}">
+    </div>
+    <div data-custom-dates>
+      <label for="r-to">To</label>
+      <input type="date" id="r-to" name="date_to" value="{{ date_to }}">
+    </div>
+    <div>
+      <label for="r-department">Department</label>
+      <select id="r-department" name="department" data-autosubmit>
+        <option value="">All</option>
+        {% for d in department_options %}<option value="{{ d }}"{% if d == department %} selected{% endif %}>{{ d }}</option>{% endfor %}
+      </select>
+    </div>
+    <div>
+      <label for="r-source">Reference / Source</label>
+      <select id="r-source" name="source" data-autosubmit>
+        <option value="">All</option>
+        {% for d in source_options %}<option value="{{ d }}"{% if d == source %} selected{% endif %}>{{ d }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="r-controls__buttons">
+      <button type="submit" class="btn btn--small btn--primary">Show report</button>
+      {% if has_filters %}<a class="btn btn--small" href="?group={{ group }}">Clear</a>{% endif %}
+    </div>
+  </form>
+  {% if period_error %}<p class="notice notice--error" role="alert">{{ period_error }}</p>{% endif %}
+</section>
+<!-- ------------- End of the code ------------------------------ -->
+
+
+<!-- ------------- Start Code for Key numbers ----------------- -->
+<!-- Numbers for ALL candidates of the chosen period and filters (not only the rows of the table below). -->
+<section class="r-stats" aria-label="Key numbers for {{ period_text }}">
+  <div class="r-stats__item"><strong>{{ all.candidates }}</strong><span>Candidates</span><small>{{ period_text }}</small></div>
+  <div class="r-stats__item"><strong>{{ all.interviewed }}</strong><span>Interviewed</span><small>interview completed</small></div>
+  <div class="r-stats__item"><strong>{{ all.selected }}</strong><span>Selected</span><small>not joined yet</small></div>
+  <div class="r-stats__item"><strong>{{ all.joined }}</strong><span>Joined</span></div>
+  <div class="r-stats__item"><strong>{{ all.rejected }}</strong><span>Rejected</span></div>
+  <div class="r-stats__item"><strong>{{ all.in_process }}</strong><span>In process</span><small>pending or on hold</small></div>
+  <div class="r-stats__item"><strong>{% if all.selection_rate is None %}&ndash;{% else %}{{ all.selection_rate }}%{% endif %}</strong><span>Selection rate</span><small>of decided cases</small></div>
+  <div class="r-stats__item"><strong>{% if all.join_rate is None %}&ndash;{% else %}{{ all.join_rate }}%{% endif %}</strong><span>Join rate</span><small>of selected</small></div>
+</section>
+<!-- ------------- End of the code ------------------------------ -->
+
+
+<!-- ------------- Start Code for Hiring funnel ----------------- -->
+<section class="panel" aria-labelledby="funnel-title">
+  <h2 id="funnel-title" class="panel__title">Hiring funnel</h2>
+  <ul class="funnel">
+    {% for step in funnel %}
+      <li>
+        <span class="funnel__label">{{ step.label }}</span>
+        <span class="funnel__track"><span class="funnel__bar" style="width: {{ step.width }}%"></span></span>
+        <strong class="funnel__count">{{ step.count }}</strong>
+        <span class="muted funnel__percent">{{ step.percent }}%</span>
+      </li>
+    {% endfor %}
+  </ul>
+</section>
+<!-- ------------- End of the code ------------------------------ -->
+
+
+<!-- ------------- Start Code for Bar chart (same rows as the table below) ----------------- -->
+{% if chart %}
+<section class="panel" aria-labelledby="chart-title">
+  <div class="panel__head">
+    <h2 id="chart-title" class="panel__title">Candidates and joined &ndash; {{ group_title|lower }}{% if chart_note %} <span class="muted">({{ chart_note }})</span>{% endif %}</h2>
+    <span class="r-legend"><span class="r-legend__key r-legend__key--cand"></span>Candidates <span class="r-legend__key r-legend__key--joined"></span>Joined</span>
+  </div>
+  <ul class="r-chart">
+    {% for r in chart %}
+      <li>
+        <a class="r-chart__label name-link" href="{{ r.url }}" title="Show these candidates">{{ r.name }}</a>
+        <span class="r-chart__track"><span class="r-chart__bar" style="width: {{ r.width }}%"><span class="r-chart__joined" style="width: {{ r.joined_width }}%"></span></span></span>
+        <span class="r-chart__value"><strong>{{ r.candidates }}</strong> <span class="muted">/ {{ r.joined }} joined</span></span>
+      </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+<!-- ------------- End of the code ------------------------------ -->
+
+
+<!-- ------------- Start Code for Grouped table ----------------- -->
+<section class="panel panel--flush" aria-labelledby="table-title">
+  <nav class="r-tabs no-print" aria-label="Group the report">
+    {% for g in groups %}<a class="r-tabs__tab{% if g.is_current %} is-current{% endif %}" href="{{ g.url }}"{% if g.is_current %} aria-current="page"{% endif %}>{{ g.title }}</a>{% endfor %}
+  </nav>
+
+  <div class="list-head">
+    <div>
+      <h2 id="table-title" class="panel__title">{{ group_title }}</h2>
+      <p class="muted">{{ period_text }}{% if department %} &middot; {{ department }}{% endif %}{% if source %} &middot; {{ source }}{% endif %}</p>
+    </div>
+    <div class="toolbar no-print">
+      <details class="menu">
+        <summary class="btn">Export</summary>
+        <div class="menu__list" role="menu" aria-label="Export file type">
+          {% for link in export_links %}<a role="menuitem" href="{{ link.url }}">{{ link.label }}</a>{% endfor %}
+          <p class="menu__note">Exports this table with a Total row</p>
+        </div>
+      </details>
+      <button type="button" class="btn" data-print hidden>Print</button>
+    </div>
+  </div>
+
+  <div class="table-wrap">
+    <table class="table r-table">
+      <thead>
+        <tr>
+          {% for c in columns %}
+            <th scope="col"{% if c.numeric %} class="num"{% endif %}{% if c.is_sorted %} aria-sort="{% if dir == 'asc' %}ascending{% else %}descending{% endif %}"{% endif %}>
+              <a class="r-sort{% if c.is_sorted %} is-sorted{% endif %}" href="{{ c.url }}" title="Sort by {{ c.label }}">{{ c.label }}<span class="sort-arrow" aria-hidden="true">{{ c.arrow }}</span></a>
+            </th>
+          {% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in rows %}
+          <tr>
+            <th scope="row"><a class="name-link" href="{{ r.url }}" title="Show these candidates">{{ r.name }}</a></th>
+            <td class="num">{{ r.m.candidates }}</td><td class="num">{{ r.m.interviewed }}</td><td class="num">{{ r.m.no_show }}</td>
+            <td class="num">{{ r.m.selected }}</td><td class="num">{{ r.m.joined }}</td><td class="num">{{ r.m.rejected }}</td>
+            <td class="num">{{ r.m.on_hold }}</td><td class="num">{{ r.m.pending }}</td>
+            <td class="num">{% if r.m.selection_rate is None %}&ndash;{% else %}{{ r.m.selection_rate }}%{% endif %}</td>
+            <td class="num">{% if r.m.join_rate is None %}&ndash;{% else %}{{ r.m.join_rate }}%{% endif %}</td>
+            <td class="num">{% if r.m.avg_ctc is None %}&ndash;{% else %}{{ r.m.avg_ctc }}{% endif %}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="12" class="empty-state">
+            {% if group == 'referred_by' %}No candidates came through an employee referral in this period.{% else %}No candidates in this period. Try another period or <a href="?group={{ group }}">clear the filters</a>.{% endif %}
+          </td></tr>
+        {% endfor %}
+      </tbody>
+      {% if rows %}
+        <tfoot>
+          <tr>
+            <th scope="row"><a class="name-link" href="{{ total_url }}">Total</a></th>
+            <td class="num">{{ total.candidates }}</td><td class="num">{{ total.interviewed }}</td><td class="num">{{ total.no_show }}</td>
+            <td class="num">{{ total.selected }}</td><td class="num">{{ total.joined }}</td><td class="num">{{ total.rejected }}</td>
+            <td class="num">{{ total.on_hold }}</td><td class="num">{{ total.pending }}</td>
+            <td class="num">{% if total.selection_rate is None %}&ndash;{% else %}{{ total.selection_rate }}%{% endif %}</td>
+            <td class="num">{% if total.join_rate is None %}&ndash;{% else %}{{ total.join_rate }}%{% endif %}</td>
+            <td class="num">{% if total.avg_ctc is None %}&ndash;{% else %}{{ total.avg_ctc }}{% endif %}</td>
+          </tr>
+        </tfoot>
+      {% endif %}
+    </table>
+  </div>
+</section>
+<!-- ------------- End of the code ------------------------------ -->
+
+
+<!-- ------------- Start Code for How the numbers are counted ----------------- -->
+<section class="panel r-notes" aria-labelledby="notes-title">
+  <h2 id="notes-title" class="panel__title">How the numbers are counted</h2>
+  <ul>
+    <li>The period and the report use the <strong>interview date</strong> of each candidate.</li>
+    <li><strong>Interviewed</strong> = Interview Status Completed. <strong>No-show</strong> = Interview Status No Show.</li>
+    <li><strong>Selected, Joined, Rejected, On hold, Pending</strong> = Final Status.</li>
+    <li><strong>Selection rate</strong> = (Selected + Joined) &divide; (Selected + Joined + Rejected). <strong>Join rate</strong> = Joined &divide; (Selected + Joined). A dash means there is nothing to divide yet.</li>
+    <li>The report by referring employee counts only candidates that came through an employee referral.</li>
+    <li>Click a column heading to sort the table (click again to reverse). Click a name (or Total) to see exactly those candidates in the Candidates list.</li>
+  </ul>
+</section>
+<!-- ------------- End of the code ------------------------------ -->
+
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/reports.js' %}"></script>
+{% endblock %}

@@ -20,6 +20,9 @@ urlpatterns = [
     path("candidates/add/", views.candidate_add, name="candidate_add"),
     # Candidate details + documents (CV, certificates ...)
     path("candidates/<int:sr_no>/", views.candidate_detail, name="candidate_detail"),
+    path("candidates/<int:sr_no>/edit/", views.candidate_edit, name="candidate_edit"),
+    path("candidates/<int:sr_no>/status/", views.candidate_status, name="candidate_status"),
+    path("candidates/<int:sr_no>/delete/", views.candidate_delete, name="candidate_delete"),
     path("candidates/<int:sr_no>/documents/upload/", views.document_upload, name="document_upload"),
     path("candidates/<int:sr_no>/documents/<str:doc_id>/", views.document_file, name="document_file"),
     path("candidates/<int:sr_no>/documents/<str:doc_id>/delete/", views.document_delete, name="document_delete"),
@@ -31,6 +34,22 @@ urlpatterns = [
     # Import: step 1 upload + check, step 2 confirm
     path("candidates/import/", views.candidates_import, name="candidates_import"),
     path("candidates/import/confirm/", views.candidates_import_confirm, name="candidates_import_confirm"),
+    # Interviews (schedule: agenda + calendar) and quick update of one interview
+    path("interviews/", views.interviews, name="interviews"),
+    path("interviews/<int:sr_no>/update/", views.interview_update, name="interview_update"),
+    # Departments & Positions (master lists): page + add / rename / merge / delete
+    path("departments/", views.departments, name="departments"),
+    path("departments/<str:kind>/add/", views.master_add, name="master_add"),
+    path("departments/<str:kind>/rename/", views.master_rename, name="master_rename"),
+    path("departments/<str:kind>/merge/", views.master_merge, name="master_merge"),
+    path("departments/<str:kind>/delete/", views.master_delete, name="master_delete"),
+    # Reports (period, filters, grouped table) and its CSV / XLSX / XLS export
+    path("reports/", views.reports, name="reports"),
+    path("reports/export/", views.reports_export, name="reports_export"),
+    # Settings (portal name, team name, default theme, rows per page), data overview and full backup
+    path("settings/", views.settings_page, name="settings"),
+    path("settings/save/", views.settings_save, name="settings_save"),
+    path("settings/backup/", views.settings_backup, name="settings_backup"),
     # (next pages will be added here, one by one)
 ]
 #-------------- End of the code ------------------------------
