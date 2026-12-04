@@ -291,3 +291,52 @@ def clean_candidate(raw):
         clean["month_year"] = interview_date.strftime("%b %Y")
     return clean, errors
 #-------------- End of the code ------------------------------
+
+
+#-------------- Start Code for Interview update (Interviews page) -----------------
+def clean_interview_update(raw):
+    """Check ONLY the four fields of the Interviews page "Update" form:
+    interview date, interview status, interviewer and final status.
+    Returns (clean, errors) like clean_candidate. Other candidate fields are not touched or checked."""
+    errors, clean = {}, {}
+
+    typed = raw.get("interview_date")
+    interview_date = parse_date(typed)
+    if not clean_text(typed):
+        errors["interview_date"] = "Date of interview is required."
+    elif interview_date is None or not (2000 <= interview_date.year <= 2100):
+        errors["interview_date"] = "Use a valid date, for example 25-Oct-2026."
+        interview_date = None
+    clean["interview_date"] = interview_date
+
+    for key, label, options in (("interview_status", "interview status", INTERVIEW_STATUSES),
+                                ("final_status", "final status", FINAL_STATUSES)):
+        typed = clean_text(raw.get(key))
+        choice = _pick(typed, options) if typed else None
+        if choice is None:
+            errors[key] = f"Choose a {label}: " + ", ".join(options) + "."
+        clean[key] = choice or typed
+
+    interviewer = clean_text(raw.get("interviewer"))
+    if len(interviewer) > 60:
+        errors["interviewer"] = "Interviewer name is too long (maximum 60 characters)."
+    clean["interviewer"] = interviewer or "Not assigned"
+    return clean, errors
+#-------------- End of the code ------------------------------
+
+
+#-------------- Start Code for One status value (quick status change) -----------------
+# The two statuses that can be changed with one click from the Actions menu on the Candidates list.
+STATUS_FIELDS = {
+    "interview_status": ("Interview Status", INTERVIEW_STATUSES),
+    "final_status": ("Final Status", FINAL_STATUSES),
+}
+
+
+def clean_status_value(field, value):
+    """Return the exact allowed status text for `field`, or None when the field / value is not allowed.
+    Example: ("interview_status", "no show") -> "No Show"."""
+    if field not in STATUS_FIELDS:
+        return None
+    return _pick(clean_text(value), STATUS_FIELDS[field][1])
+#-------------- End of the code ------------------------------

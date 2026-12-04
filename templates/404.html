@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+
+{% block content %}
+<!-- ------------- Start Code for "Page not found" ----------------- -->
+<!-- Shown when RT_DEBUG=0 (and for deleted candidates / documents). With DEBUG on, Django shows its technical 404 page. -->
+<section class="panel">
+  <h2 class="panel__title">This page was not found</h2>
+  <p class="muted">The address may be wrong, or the candidate or document was deleted.</p>
+  <p class="form__actions">
+    <a class="btn btn--primary" href="{% url 'tracker:candidates' %}">Go to candidates</a>
+    <a class="btn" href="{% url 'tracker:dashboard' %}">Go to dashboard</a>
+  </p>
+</section>
+<!-- ------------- End of the code ------------------------------ -->
+{% endblock %}

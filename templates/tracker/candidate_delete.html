@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/forms.css' %}">
+<link rel="stylesheet" href="{% static 'css/detail.css' %}">
+{% endblock %}
+
+{% block content %}
+
+<!-- ------------- Start Code for Delete confirmation ----------------- -->
+<!-- Nothing is deleted by opening this page. Only the red button (a POST with the security token) deletes. -->
+<section class="panel delete-box" aria-labelledby="delete-title">
+  <h2 id="delete-title" class="panel__title">Delete {{ person.name }}?</h2>
+  <p class="delete-box__warning" role="alert">
+    This permanently deletes the candidate{% if docs %} and {{ docs|length }} document{{ docs|length|pluralize }}{% endif %}. It cannot be undone.
+  </p>
+
+  <dl class="details">
+    {% for f in fields %}
+      <div class="details__item">
+        <dt>{{ f.label }}</dt>
+        <dd>{% if f.chip %}<span class="chip {{ f.chip }}">{{ f.value }}</span>{% else %}{{ f.value }}{% endif %}</dd>
+      </div>
+    {% endfor %}
+  </dl>
+
+  {% if docs %}
+    <h3 class="import__sub">Documents that will be deleted</h3>
+    <ul class="delete-box__docs">
+      {% for d in docs %}<li>{{ d.doc_type }} &ndash; {{ d.title }} ({{ d.original_name }}, {{ d.size_text }})</li>{% endfor %}
+    </ul>
+  {% endif %}
+
+  <form method="post" class="form__actions">
+    {% csrf_token %}
+    <button type="submit" class="btn btn--danger-solid">Yes, delete this candidate</button>
+    <a class="btn btn--primary" href="{% url 'tracker:candidate_detail' person.sr_no %}">No, keep the candidate</a>
+  </form>
+</section>
+<!-- ------------- End of the code ------------------------------ -->
+
+{% endblock %}

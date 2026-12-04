@@ -1,0 +1,108 @@
+/* ==========================================================================
+   File : static/css/reports.css
+   What : Styles used ONLY by the Reports page (controls, key numbers, funnel,
+          grouped table, print layout). Buttons, panels, menus come from
+          base.css / candidates.css.
+   ========================================================================== */
+
+/*-------------- Start Code for Period and filters -----------------*/
+.r-controls form { display: flex; flex-wrap: wrap; gap: 14px 16px; align-items: end; }
+.r-controls label { display: block; font-size: 13px; color: var(--text-dim); margin-bottom: 3px; }
+.r-controls select, .r-controls input[type="date"] { height: 38px; min-width: 170px; padding: 0 10px; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.r-controls [data-custom-dates][hidden] { display: none; }
+.r-controls__buttons { display: flex; gap: 8px; }
+.r-controls .notice { margin: 12px 0 0; }
+/*-------------- End of the code ------------------------------*/
+
+
+/*-------------- Start Code for Key numbers -----------------*/
+.r-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }           /* 8 tiles: two rows of 4 ... */
+@media (min-width: 1450px) { .r-stats { grid-template-columns: repeat(8, 1fr); } }        /* ... or one row of 8 on wide screens */
+@media (max-width: 640px)  { .r-stats { grid-template-columns: repeat(2, 1fr); } }
+.r-stats__item { display: grid; gap: 2px; align-content: start; padding: 14px 18px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
+.r-stats__item strong { font-size: 28px; line-height: 1.1; letter-spacing: -.01em; }
+.r-stats__item span { font-weight: 600; font-size: 14px; }
+.r-stats__item small { color: var(--text-dim); font-size: 13px; }
+/*-------------- End of the code ------------------------------*/
+
+
+/*-------------- Start Code for Hiring funnel -----------------*/
+.funnel { display: grid; gap: 12px; }
+.funnel li { display: grid; grid-template-columns: 170px 1fr 56px 52px; gap: 14px; align-items: center; }
+.funnel__label { color: var(--text-dim); }
+.funnel__track { height: 18px; border-radius: 99px; background: var(--panel-2); overflow: hidden; }
+.funnel__bar { display: block; height: 100%; border-radius: 99px; background: var(--accent); min-width: 3px; }
+.funnel li:nth-child(2) .funnel__bar { background: var(--s-selected); }
+.funnel li:nth-child(3) .funnel__bar { background: var(--s-hold); }
+.funnel li:nth-child(4) .funnel__bar { background: var(--s-joined); }
+.funnel__count { text-align: right; font-size: 18px; }
+.funnel__percent { text-align: right; font-size: 13px; }
+/*-------------- End of the code ------------------------------*/
+
+
+/*-------------- Start Code for Grouped table -----------------*/
+.r-tabs { display: flex; flex-wrap: wrap; gap: 8px; padding: 16px 22px 0; }
+.r-tabs__tab { padding: 6px 14px; text-decoration: none; color: var(--text-dim); background: var(--panel-2); border: 1px solid var(--line); border-radius: 999px; font-weight: 600; font-size: 14px; }
+.r-tabs__tab:hover { color: var(--text); border-color: var(--text-dim); }
+.r-tabs__tab.is-current { color: var(--accent-ink); background: var(--accent); border-color: var(--accent); }
+.r-table { min-width: 1000px; }
+.r-table th[scope="row"] { font-weight: 650; }
+.r-table tfoot th, .r-table tfoot td { border-top: 2px solid var(--line); border-bottom: 0; font-weight: 700; background: var(--panel-2); }
+.r-notes ul { display: grid; gap: 6px; padding-left: 20px; list-style: disc; color: var(--text-dim); }
+.r-notes strong { color: var(--text); }
+.print-only { display: none; }
+[data-print][hidden] { display: none; }
+/*-------------- End of the code ------------------------------*/
+
+
+/*-------------- Start Code for Sortable headings and bar chart -----------------*/
+.r-sort { color: inherit; text-decoration: none; white-space: nowrap; }
+.r-sort:hover, .r-sort.is-sorted { color: var(--text); }
+.r-table thead th { color: var(--text-dim); font-size: 13px; font-weight: 600; }
+.r-table .sort-arrow { margin-left: 6px; font-size: 10px; color: var(--accent); }
+.r-chart { display: grid; gap: 10px; }
+.r-chart li { display: grid; grid-template-columns: minmax(120px, 220px) 1fr minmax(120px, 160px); gap: 14px; align-items: center; }
+.r-chart__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.r-chart__track { height: 16px; border-radius: 99px; background: var(--panel-2); overflow: hidden; }
+.r-chart__bar { display: block; height: 100%; min-width: 3px; border-radius: 99px; background: color-mix(in srgb, var(--accent) 55%, var(--panel-2)); overflow: hidden; }
+.r-chart__joined { display: block; height: 100%; background: var(--s-joined); }
+.r-chart__value { font-size: 14px; white-space: nowrap; }
+.r-legend { display: inline-flex; gap: 8px; align-items: center; font-size: 13px; color: var(--text-dim); }
+.r-legend__key { width: 12px; height: 12px; border-radius: 3px; display: inline-block; margin-left: 8px; }
+.r-legend__key--cand { background: color-mix(in srgb, var(--accent) 55%, var(--panel-2)); }
+.r-legend__key--joined { background: var(--s-joined); }
+/*-------------- End of the code ------------------------------*/
+
+
+/*-------------- Start Code for Reports on smaller screens -----------------*/
+@media (max-width: 760px) { .funnel li { grid-template-columns: 1fr 48px 44px; } .funnel__label { grid-column: 1 / -1; } .r-chart li { grid-template-columns: 1fr; gap: 4px; } }
+/*-------------- End of the code ------------------------------*/
+
+
+/*-------------- Start Code for Printing (Print button or CTRL+P) -----------------*/
+/* Prints the report on white paper without menu, buttons and controls. */
+@media print {
+  html[data-theme] {
+    --bg: #fff; --sidebar: #fff; --panel: #fff; --panel-2: #f1f3f6; --line: #c9ced6;
+    --text: #111; --text-dim: #444; --accent: #2f5d8a; --accent-ink: #fff;
+  }
+  body { background: #fff; color: #111; font-size: 12px; }
+  .sidebar, .topbar, .no-print, .skip-link, #row-menu { display: none !important; }
+  .app { display: block; }
+  .content { padding: 0; max-width: none; }
+  .panel { border: 0; padding: 0; break-inside: avoid; }
+  .panel--flush .list-head { padding: 8px 0; }
+  .print-only { display: block; margin-bottom: 8px; }
+  .print-only h2 { margin: 0; font-size: 18px; }
+  .print-only p { margin: 2px 0 0; color: #444; }
+  .r-table { min-width: 0; font-size: 11px; }
+  .table-wrap { overflow: visible; }
+  .funnel__track, .r-chart__track { border: 1px solid #c9ced6; }
+  .r-chart__bar { background: #9db4cc; }
+  .r-chart__joined { background: #2f7d4f; }
+  .r-chart { break-inside: avoid; }
+  .r-stats__item { border: 1px solid #c9ced6; break-inside: avoid; }
+  a { color: inherit; text-decoration: none; }
+  .r-notes { break-inside: avoid; }
+}
+/*-------------- End of the code ------------------------------*/

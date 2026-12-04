@@ -17,12 +17,17 @@
 .docs-table__actions { white-space: nowrap; text-align: right; }
 .docs-table__actions .btn { margin-left: 4px; }
 .inline-form { display: inline; }
-.btn--danger { color: var(--s-rejected); }
-.btn--danger:hover:not(:disabled) { border-color: var(--s-rejected); }
+/*-------------- End of the code ------------------------------*/
+
+
+/*-------------- Start Code for Edit / Delete buttons on the details page -----------------*/
+.detail-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.detail-actions .panel__link { margin-left: 6px; }
 /*-------------- End of the code ------------------------------*/
 
 
 /*-------------- Start Code for Details on small screens -----------------*/
+@media (min-width: 1500px) { .details { grid-template-columns: repeat(4, 1fr); } }
 @media (max-width: 1000px) { .details { grid-template-columns: repeat(2, 1fr); } }
 @media (max-width: 560px)  { .details { grid-template-columns: 1fr; } }
 /*-------------- End of the code ------------------------------*/

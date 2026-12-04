@@ -1,0 +1,180 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/forms.css' %}">
+<link rel="stylesheet" href="{% static 'css/masters.css' %}">
+{% endblock %}
+
+{% block content %}
+
+<!-- ------------- Start Code for Messages (after add / rename / merge / delete) ----------------- -->
+{% if notices_good %}
+  <div class="notice" role="status"><ul class="notice__list">{% for m in notices_good %}<li>{{ m }}</li>{% endfor %}</ul></div>
+{% endif %}
+{% if notices_bad %}
+  <div class="notice notice--error" role="alert"><ul class="notice__list">{% for m in notices_bad %}<li>{{ m }}</li>{% endfor %}</ul></div>
+{% endif %}
+<!-- ------------- End of the code ------------------------------ -->
+
+
+<!-- ------------- Start Code for Tabs (one tab per group of lists) ----------------- -->
+<nav class="m-tabs" aria-label="Choose a list">
+  {% for t in tabs %}
+    <a class="m-tabs__tab{% if t.is_current %} is-current{% endif %}" href="?tab={{ t.key }}"{% if t.is_current %} aria-current="page"{% endif %}>
+      {{ t.title }}{% if t.unused %} <span class="m-tabs__badge" title="Names that no candidate uses">{{ t.unused }} unused</span>{% endif %}
+    </a>
+  {% endfor %}
+</nav>
+<!-- ------------- End of the code ------------------------------ -->
+
+
+<!-- ------------- Start Code for Key numbers ----------------- -->
+<section class="m-stats" aria-label="Key numbers">
+  {% for panel in panels %}<div class="m-stats__item"><strong>{{ panel.count }}</strong><span>{{ panel.plural }}</span></div>{% endfor %}
+  <div class="m-stats__item"><strong>{{ candidate_total }}</strong><span>Candidates in total</span></div>
+  <div class="m-stats__item{% if unused_total %} is-note{% endif %}"><strong>{{ unused_total }}</strong>
+    <span>Unused names</span><small>no candidate uses them; can be deleted</small></div>
+</section>
+<!-- ------------- End of the code ------------------------------ -->
+
+
+<!-- ------------- Start Code for Sort and Show choice ----------------- -->
+<form method="get" class="m-controls" id="m-controls">
+  <input type="hidden" name="tab" value="{{ tab }}">
+  <div>
+    <label for="m-sort">Sort by</label>
+    <select id="m-sort" name="sort" data-autosubmit>{% for key, label in sorts %}<option value="{{ key }}"{% if key == sort %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+  </div>
+  <div>
+    <label for="m-show">Show</label>
+    <select id="m-show" name="show" data-autosubmit>{% for key, label in shows %}<option value="{{ key }}"{% if key == show %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+  </div>
+  <noscript><button type="submit" class="btn btn--small">Apply</button></noscript>
+</form>
+<!-- ------------- End of the code ------------------------------ -->
+
+
+<!-- ------------- Start Code for the master lists of the chosen tab ----------------- -->
+<!-- These are the same lists as the dropdowns on the Add / Edit candidate form.
+       Add     : a new name (same as the + button on the form)
+       Rename  : changes the name for ALL candidates that use it
+       Merge   : moves all candidates to another name and removes this one (use it to fix typos / duplicates)
+       Delete  : only for names that no candidate uses
+     Logic: tracker/views.py (master_*) and tracker/data_store.py (rename / merge / delete_option_value). -->
+<div class="masters-grid{% if panels|length == 1 %} is-single{% endif %}">
+  {% for panel in panels %}
+  <section class="panel" id="{{ panel.kind }}" aria-labelledby="title-{{ panel.kind }}">
+    <div class="panel__head">
+      <h2 id="title-{{ panel.kind }}" class="panel__title">{{ panel.plural }} <span class="muted">({% if panel.shown != panel.count %}showing {{ panel.shown }} of {% endif %}{{ panel.count }})</span></h2>
+    </div>
+
+    <form method="post" action="{% url 'tracker:master_add' panel.kind %}" class="masters-add">
+      {% csrf_token %}
+      <label for="add-{{ panel.kind }}" class="visually-hidden">New {{ panel.label|lower }}</label>
+      <input type="text" id="add-{{ panel.kind }}" name="name" maxlength="{{ panel.limit }}" autocomplete="off" required
+             placeholder="New {{ panel.label|lower }} name">
+      <button type="submit" class="btn btn--primary">Add {{ panel.label|lower }}</button>
+    </form>
+    <!-- Search box (shown only when JavaScript works): hides the names that do not contain the typed text -->
+    <div class="masters-search" data-master-search-box hidden>
+      <label for="search-{{ panel.kind }}" class="visually-hidden">Search {{ panel.plural|lower }}</label>
+      <input type="search" id="search-{{ panel.kind }}" data-master-search="{{ panel.kind }}" placeholder="Search {{ panel.plural|lower }}..." autocomplete="off">
+    </div>
+    {% if panel.kind == 'position' %}
+      <p class="field__hint masters-note">A position is not tied to one department: on the Add form any position can be used with any department.</p>
+    {% endif %}
+
+    <div class="table-wrap">
+      <table class="table masters-table">
+        <thead>
+          <tr>
+            <th scope="col">{{ panel.label }}</th>
+            <th scope="col" class="num">Candidates</th>
+            <th scope="col" class="num">In process</th>
+            <th scope="col" class="num">Joined</th>
+            <th scope="col">{{ panel.related_heading }}</th>
+            <th scope="col" class="col-actions"><span class="visually-hidden">Manage</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in panel.rows %}
+            <tr data-master-row>
+              <th scope="row">{{ r.name }}{% if not r.candidates %} <span class="m-unused" title="No candidate uses this name">Unused</span>{% endif %}</th>
+              <td class="num">{% if r.candidates %}<a class="doc-link" href="{{ r.url }}" title="Show these candidates">{{ r.candidates }}</a>{% else %}0{% endif %}</td>
+              <td class="num">{{ r.in_process }}</td>
+              <td class="num">{{ r.joined }}</td>
+              <td class="muted">{% if r.related %}{{ r.related }}{% else %}&ndash;{% endif %}</td>
+              <td class="col-actions">
+                <button type="button" class="btn btn--small" data-master-toggle hidden
+                        aria-expanded="false" aria-controls="manage-{{ panel.kind }}-{{ forloop.counter }}">Manage</button>
+              </td>
+            </tr>
+            <tr class="masters-manage" id="manage-{{ panel.kind }}-{{ forloop.counter }}" data-master-manage data-master-row>
+              <td colspan="6">
+                {% if r.protected %}
+                  <p class="masters-protected">{{ r.protected }}</p>
+                {% else %}
+                <div class="masters-manage__forms">
+
+                  <form method="post" action="{% url 'tracker:master_rename' panel.kind %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="old" value="{{ r.name }}">
+                    <label for="rn-{{ panel.kind }}-{{ forloop.counter }}">Rename</label>
+                    <div class="masters-manage__row">
+                      <input type="text" id="rn-{{ panel.kind }}-{{ forloop.counter }}" name="new" value="{{ r.name }}" maxlength="{{ panel.limit }}" required>
+                      <button type="submit" class="btn btn--small btn--primary">Save name</button>
+                    </div>
+                    <p class="field__hint">Changes {{ r.candidates }} candidate{{ r.candidates|pluralize }}.</p>
+                  </form>
+
+                  <form method="post" action="{% url 'tracker:master_merge' panel.kind %}"
+                        data-confirm="Merge &quot;{{ r.name }}&quot; into the selected name? All {{ r.candidates }} candidate{{ r.candidates|pluralize }} will be moved and &quot;{{ r.name }}&quot; will be removed. This cannot be undone.">
+                    {% csrf_token %}
+                    <input type="hidden" name="old" value="{{ r.name }}">
+                    <label for="mg-{{ panel.kind }}-{{ forloop.counter }}">Merge into another name</label>
+                    {% if r.merge_targets %}
+                      <div class="masters-manage__row">
+                        <select id="mg-{{ panel.kind }}-{{ forloop.counter }}" name="target" required>
+                          <option value="">Select</option>
+                          {% for t in r.merge_targets %}<option value="{{ t }}">{{ t }}</option>{% endfor %}
+                        </select>
+                        <button type="submit" class="btn btn--small">Merge</button>
+                      </div>
+                      <p class="field__hint">Use it to fix typos and duplicates.</p>
+                    {% else %}
+                      <p class="field__hint">There is no other name to merge into.</p>
+                    {% endif %}
+                  </form>
+
+                  <form method="post" action="{% url 'tracker:master_delete' panel.kind %}"
+                        data-confirm="Delete &quot;{{ r.name }}&quot; from the list?">
+                    {% csrf_token %}
+                    <input type="hidden" name="old" value="{{ r.name }}">
+                    <span class="masters-manage__label">Delete</span>
+                    <div class="masters-manage__row">
+                      <button type="submit" class="btn btn--small btn--danger"{% if not r.can_delete %} disabled{% endif %}>Delete {{ panel.label|lower }}</button>
+                    </div>
+                    <p class="field__hint">{% if r.can_delete %}Not used by any candidate.{% else %}In use by {{ r.candidates }} candidate{{ r.candidates|pluralize }}: merge it instead.{% endif %}</p>
+                  </form>
+
+                </div>
+                {% endif %}
+              </td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="6" class="empty-state">{% if show == 'unused' %}No unused {{ panel.plural|lower }}: every name is used by at least one candidate.{% else %}No {{ panel.plural|lower }} yet. Add the first one above.{% endif %}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  {% endfor %}
+</div>
+<!-- ------------- End of the code ------------------------------ -->
+
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/masters.js' %}"></script>
+{% endblock %}

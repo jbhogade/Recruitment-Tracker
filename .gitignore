@@ -1,0 +1,35 @@
+# ==========================================================================
+# File : .gitignore
+# What : Files that must NEVER be uploaded to GitHub.
+#        The most important one is data/ : it holds the real candidates, their
+#        phone numbers, uploaded CVs / certificates, settings and backups.
+# ==========================================================================
+
+# ---- Portal data (personal information!) ----
+data/
+Backups/
+*.damaged
+
+# ---- Backup zips and downloads ----
+*.zip
+
+# ---- Python / virtual environment ----
+venv/
+.venv/
+env/
+__pycache__/
+*.py[cod]
+*.tmp
+*.log
+
+# ---- Secrets and local settings (never commit passwords or tokens) ----
+.env
+*.pem
+*.key
+
+# ---- Editors and operating system ----
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini

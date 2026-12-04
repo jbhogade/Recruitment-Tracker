@@ -1,0 +1,221 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/candidates.css' %}">
+<link rel="stylesheet" href="{% static 'css/forms.css' %}">
+<link rel="stylesheet" href="{% static 'css/interviews.css' %}">
+{% endblock %}
+
+{% block content %}
+
+<!-- ------------- Start Code for Messages (after Update) ----------------- -->
+{% if notices_good %}
+  <div class="notice" role="status"><ul class="notice__list">{% for m in notices_good %}<li>{{ m }}</li>{% endfor %}</ul></div>
+{% endif %}
+{% if notices_bad %}
+  <div class="notice notice--error" role="alert"><ul class="notice__list">{% for m in notices_bad %}<li>{{ m }}</li>{% endfor %}</ul></div>
+{% endif %}
+<!-- ------------- End of the code ------------------------------ -->
+
+
+<!-- ------------- Start Code for Key numbers (each one opens the matching list) ----------------- -->
+<!-- Data: "stats" built in tracker/interviews.py. "Need an update" turns red when a date has passed
+     but the interview is still Scheduled / Rescheduled. -->
+<section class="iv-stats" aria-label="Key numbers">
+  {% for s in stats %}
+    <a class="iv-stats__item{% if s.alert %} is-alert{% endif %}" href="{{ s.url }}">
+      <strong>{{ s.value }}</strong>
+      <span>{{ s.label }}</span>
+      {% if s.hint %}<small>{{ s.hint }}</small>{% endif %}
+    </a>
+  {% endfor %}
+</section>
+<!-- ------------- End of the code ------------------------------ -->
+
+
+<!-- ------------- Start Code for View switch and filters ----------------- -->
+<section class="panel iv-controls" aria-label="View and filters">
+  <div class="iv-tabs" role="group" aria-label="Choose view">
+    <a class="iv-tabs__tab{% if view == 'agenda' %} is-current{% endif %}" href="{{ agenda_url }}"{% if view == 'agenda' %} aria-current="page"{% endif %}>Agenda</a>
+    <a class="iv-tabs__tab{% if view == 'calendar' %} is-current{% endif %}" href="{{ calendar_url }}"{% if view == 'calendar' %} aria-current="page"{% endif %}>Calendar</a>
+  </div>
+
+  <form method="get" action="{% url 'tracker:interviews' %}" id="filter-form" class="iv-filters">
+    {% for name, value in keep.items %}{% if value %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endif %}{% endfor %}
+    {% for f in filters %}
+      <div class="iv-filters__field">
+        <label for="f-{{ f.name }}">{{ f.label }}</label>
+        <select id="f-{{ f.name }}" name="{{ f.name }}" data-autosubmit>
+          <option value="">All</option>
+          {% for opt in f.options %}<option value="{{ opt }}"{% if opt == f.selected %} selected{% endif %}>{{ opt }}</option>{% endfor %}
+        </select>
+      </div>
+    {% endfor %}
+    <div class="iv-filters__actions">
+      <button type="submit" class="btn btn--small">Apply</button>
+      {% if has_filters %}<a class="btn btn--small" href="{{ clear_url }}">Clear filters</a>{% endif %}
+    </div>
+  </form>
+</section>
+<!-- ------------- End of the code ------------------------------ -->
+
+
+{% if view == 'agenda' %}
+
+<!-- ------------- Start Code for Agenda view: range buttons ----------------- -->
+<nav class="iv-ranges" aria-label="Show interviews for">
+  {% for r in ranges %}
+    <a class="iv-ranges__btn{% if r.is_current %} is-current{% endif %}" href="{{ r.url }}"{% if r.is_current %} aria-current="true"{% endif %}>
+      {{ r.label }} <span class="iv-ranges__count">{{ r.count }}</span>
+    </a>
+  {% endfor %}
+</nav>
+{% if range_key == 'day' %}
+  <p class="iv-day">Showing <strong>{{ day_text }}</strong> <a href="{{ agenda_url }}">Show all upcoming</a></p>
+{% endif %}
+<!-- ------------- End of the code ------------------------------ -->
+
+
+<!-- ------------- Start Code for Agenda view: interviews grouped by day ----------------- -->
+<!-- "Update" opens a small form for ONE interview: date, status, interviewer, final status.
+     It saves through tracker/views.py -> interview_update. static/js/interviews.js opens / closes it. -->
+<section class="panel panel--flush" aria-labelledby="agenda-title">
+  <div class="list-head">
+    <div>
+      <h2 id="agenda-title" class="panel__title">Interview schedule</h2>
+      <p class="muted" aria-live="polite">
+        {% if result_count %}Showing {{ showing_from }}&ndash;{{ showing_to }} of {{ result_count }} interview{{ result_count|pluralize }}{% else %}0 interviews{% endif %}
+      </p>
+    </div>
+    <a class="btn btn--primary" href="{% url 'tracker:candidate_add' %}">Add candidate</a>
+  </div>
+
+  {% for g in groups %}
+    <div class="iv-day-group">
+      <h3 class="iv-day-group__title">{{ g.date_text }} <span class="iv-day-group__when">{{ g.when }}</span>
+        <span class="iv-day-group__count">{{ g.rows|length }}</span></h3>
+      <ul class="iv-list">
+        {% for r in g.rows %}
+          <li class="iv{% if r.needs_update %} iv--alert{% endif %}">
+            <div class="iv__main">
+              <a class="iv__name" href="{% url 'tracker:candidate_detail' r.sr_no %}">{{ r.name }}</a>
+              <span class="iv__sub">{{ r.position }} &middot; {{ r.department }} &middot; {{ r.contact }}</span>
+            </div>
+            <div class="iv__who"><span class="muted">Interviewer</span><span>{{ r.interviewer }}</span></div>
+            <div class="iv__chips">
+              <span class="chip chip--{{ r.interview_slug }}">{{ r.interview_status }}</span>
+              <span class="chip chip--{{ r.final_slug }}" title="Final status">Final: {{ r.final_status }}</span>
+              {% if r.needs_update %}<span class="iv__flag">Needs update</span>{% endif %}
+            </div>
+            <button type="button" class="btn btn--small iv__toggle" data-iv-toggle hidden
+                    aria-expanded="false" aria-controls="iv-form-{{ r.sr_no }}">Update</button>
+
+            <form class="iv__form" id="iv-form-{{ r.sr_no }}" method="post" action="{% url 'tracker:interview_update' r.sr_no %}" data-iv-form>
+              {% csrf_token %}
+              <input type="hidden" name="next" value="{{ r.here }}">
+              <div class="field">
+                <label for="d-{{ r.sr_no }}">Interview date</label>
+                <input type="date" id="d-{{ r.sr_no }}" name="interview_date" value="{{ r.date_iso }}" required>
+              </div>
+              <div class="field">
+                <label for="s-{{ r.sr_no }}">Interview status</label>
+                <select id="s-{{ r.sr_no }}" name="interview_status">
+                  {% for st in interview_statuses %}<option value="{{ st }}"{% if st == r.interview_status %} selected{% endif %}>{{ st }}</option>{% endfor %}
+                </select>
+              </div>
+              <div class="field">
+                <label for="i-{{ r.sr_no }}">Interviewer</label>
+                <select id="i-{{ r.sr_no }}" name="interviewer">
+                  <option value="">Not assigned</option>
+                  {% for name in interviewer_choices %}<option value="{{ name }}"{% if name == r.selected_interviewer %} selected{% endif %}>{{ name }}</option>{% endfor %}
+                </select>
+              </div>
+              <div class="field">
+                <label for="f-{{ r.sr_no }}">Final status</label>
+                <select id="f-{{ r.sr_no }}" name="final_status">
+                  {% for st in final_statuses %}<option value="{{ st }}"{% if st == r.final_status %} selected{% endif %}>{{ st }}</option>{% endfor %}
+                </select>
+              </div>
+              <div class="iv__form-actions">
+                <button type="submit" class="btn btn--small btn--primary">Save</button>
+                <button type="button" class="btn btn--small" data-iv-cancel>Cancel</button>
+              </div>
+            </form>
+          </li>
+        {% endfor %}
+      </ul>
+    </div>
+  {% empty %}
+    <p class="empty-state iv-empty">
+      {% if range_key == 'overdue' %}Nothing needs updating. Every past interview has a status.
+      {% elif range_key == 'awaiting' %}No interviewed candidates are waiting for a decision.
+      {% else %}No interviews in this view. Try another range or <a href="{{ clear_url }}">clear the filters</a>.{% endif %}
+    </p>
+  {% endfor %}
+
+  {% if pages|length > 1 %}
+    <nav class="pager" aria-label="Interview pages">
+      {% if prev_url %}<a class="pager__link" href="{{ prev_url }}">Previous</a>{% else %}<span class="pager__link is-off">Previous</span>{% endif %}
+      {% for p in pages %}
+        {% if p %}<a class="pager__link{% if p.is_current %} is-current{% endif %}" href="{{ p.url }}"{% if p.is_current %} aria-current="page"{% endif %}>{{ p.number }}</a>
+        {% else %}<span class="pager__gap">&hellip;</span>{% endif %}
+      {% endfor %}
+      {% if next_url %}<a class="pager__link" href="{{ next_url }}">Next</a>{% else %}<span class="pager__link is-off">Next</span>{% endif %}
+    </nav>
+  {% endif %}
+</section>
+<!-- ------------- End of the code ------------------------------ -->
+
+{% else %}
+
+<!-- ------------- Start Code for Calendar view (one month, Monday first) ----------------- -->
+<!-- Number = how many interviews that day (click it to see the day in the Agenda).
+     Coloured names = interview status. Up to 3 names per day, then "+n more". -->
+<section class="panel" aria-labelledby="cal-title">
+  <div class="cal-head">
+    <h2 id="cal-title" class="panel__title">{{ month_title }} <span class="muted cal-head__total">{{ month_total }} interview{{ month_total|pluralize }}</span></h2>
+    <div class="cal-nav">
+      <a class="btn btn--small" href="{{ prev_month_url }}" aria-label="Previous month">&lsaquo; Previous</a>
+      <a class="btn btn--small" href="{{ this_month_url }}">This month</a>
+      <a class="btn btn--small" href="{{ next_month_url }}" aria-label="Next month">Next &rsaquo;</a>
+    </div>
+  </div>
+
+  <div class="table-wrap">
+    <table class="cal">
+      <caption class="visually-hidden">Interviews in {{ month_title }}</caption>
+      <thead><tr>{% for w in weekdays %}<th scope="col">{{ w }}</th>{% endfor %}</tr></thead>
+      <tbody>
+        {% for week in weeks %}
+          <tr>
+            {% for c in week %}
+              <td class="cal__day{% if not c.in_month %} is-out{% endif %}{% if c.is_today %} is-today{% endif %}">
+                <a class="cal__num" href="{{ c.url }}" aria-label="{{ c.day }}: {{ c.total }} interview{{ c.total|pluralize }}">
+                  {{ c.day }}{% if c.total %}<span class="cal__count">{{ c.total }}</span>{% endif %}
+                </a>
+                {% for i in c.items %}
+                  <a class="cal__chip chip--{{ i.slug }}" href="{% url 'tracker:candidate_detail' i.sr_no %}" title="{{ i.name }} - {{ i.status }}">{{ i.name }}</a>
+                {% endfor %}
+                {% if c.more %}<a class="cal__more" href="{{ c.url }}">+{{ c.more }} more</a>{% endif %}
+              </td>
+            {% endfor %}
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="cal-legend muted">
+    <span class="chip chip--scheduled">Scheduled</span> <span class="chip chip--rescheduled">Rescheduled</span>
+    <span class="chip chip--completed">Completed</span> <span class="chip chip--no-show">No Show</span>
+  </p>
+</section>
+<!-- ------------- End of the code ------------------------------ -->
+
+{% endif %}
+
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/interviews.js' %}"></script>
+{% endblock %}

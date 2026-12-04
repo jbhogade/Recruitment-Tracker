@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/forms.css' %}">
+<link rel="stylesheet" href="{% static 'css/settings.css' %}">
+{% endblock %}
+
+{% block content %}
+
+<!-- ------------- Start Code for Messages ----------------- -->
+{% if notices_good %}
+  <div class="notice" role="status"><ul class="notice__list">{% for m in notices_good %}<li>{{ m }}</li>{% endfor %}</ul></div>
+{% endif %}
+{% if error_count %}
+  <p class="notice notice--error" role="alert">Please correct {{ error_count }} field{{ error_count|pluralize }} marked below. Nothing was saved.</p>
+{% endif %}
+<!-- ------------- End of the code ------------------------------ -->
+
+
+<div class="s-grid">
+
+  <!-- ------------- Start Code for Portal settings (the only part that can be changed here) ----------------- -->
+  <!-- Saved in data/app_settings.json. Logic: tracker/app_settings.py -->
+  <section class="panel" aria-labelledby="portal-title">
+    <h2 id="portal-title" class="panel__title">Portal</h2>
+    <form method="post" action="{% url 'tracker:settings_save' %}" class="form" novalidate>
+      {% csrf_token %}
+
+      <div class="field{% if errors.portal_name %} has-error{% endif %}">
+        <label for="s-portal">Portal name</label>
+        <input type="text" id="s-portal" name="portal_name" value="{{ values.portal_name }}" maxlength="40">
+        {% if errors.portal_name %}<p class="field__error">{{ errors.portal_name }}</p>{% else %}<p class="field__hint">Shown top left in the menu and in the browser tab. Standard: {{ standard.portal_name }}</p>{% endif %}
+      </div>
+
+      <div class="field{% if errors.team_name %} has-error{% endif %}">
+        <label for="s-team">Team or company name</label>
+        <input type="text" id="s-team" name="team_name" value="{{ values.team_name }}" maxlength="40">
+        {% if errors.team_name %}<p class="field__error">{{ errors.team_name }}</p>{% else %}<p class="field__hint">Shown under the portal name and at the top of printed reports. Standard: {{ standard.team_name }}</p>{% endif %}
+      </div>
+
+      <div class="field{% if errors.default_theme %} has-error{% endif %}">
+        <label for="s-theme">Default theme</label>
+        <select id="s-theme" name="default_theme">
+          {% for t in THEMES %}<option value="{{ t.key }}"{% if t.key == values.default_theme %} selected{% endif %}>{{ t.label }}</option>{% endfor %}
+        </select>
+        {% if errors.default_theme %}<p class="field__error">{{ errors.default_theme }}</p>{% else %}<p class="field__hint">Used on every PC where nobody has picked a theme yet. People who picked one with the round buttons keep their own choice.</p>{% endif %}
+        <p class="s-theme-reset"><button type="button" class="btn btn--small" data-reset-theme="{{ values.default_theme }}" hidden>Use the default theme in this browser</button></p>
+      </div>
+
+      <div class="field{% if errors.rows_per_page %} has-error{% endif %}">
+        <label for="s-rows">Rows per page on the Candidates list</label>
+        <select id="s-rows" name="rows_per_page">
+          {% for n in page_sizes %}<option value="{{ n }}"{% if n|stringformat:"s" == values.rows_per_page|stringformat:"s" %} selected{% endif %}>{{ n }}</option>{% endfor %}
+        </select>
+        {% if errors.rows_per_page %}<p class="field__error">{{ errors.rows_per_page }}</p>{% else %}<p class="field__hint">The standard number of candidates shown on one page. The list itself still has its own "Rows per page" choice.</p>{% endif %}
+      </div>
+
+      <div class="form__actions"><button type="submit" class="btn btn--primary">Save settings</button></div>
+    </form>
+    <p class="field__hint s-note">There is no login yet, so everyone who can open the portal can change these settings.</p>
+  </section>
+  <!-- ------------- End of the code ------------------------------ -->
+
+
+  <!-- ------------- Start Code for What is saved and the backup ----------------- -->
+  <section class="panel" aria-labelledby="data-title">
+    <h2 id="data-title" class="panel__title">Saved data and backup</h2>
+    <dl class="s-facts">
+      <div><dt>Data folder</dt><dd><code>{{ data.folder }}</code></dd></div>
+      <div><dt>Candidates</dt><dd>{{ data.candidates }}</dd></div>
+      <div><dt>Documents</dt><dd>{{ data.documents }} file{{ data.documents|pluralize }} ({{ data.documents_size }})</dd></div>
+      <div><dt>Names added with +</dt><dd>{{ data.choices }}</dd></div>
+      <div><dt>Everything together</dt><dd>{{ data.total_size }} &middot; {{ data.free_space }} free on this disk</dd></div>
+      <div><dt>Daily safety copies</dt><dd>{{ data.backup_count }}{% if data.backup_names %} (newest: {{ data.backup_names.0 }}){% endif %}</dd></div>
+    </dl>
+
+    <form method="post" action="{% url 'tracker:settings_backup' %}" class="form__actions">
+      {% csrf_token %}
+      <button type="submit" class="btn btn--primary">Download full backup (zip)</button>
+    </form>
+    <p class="field__hint s-note">The zip contains all candidates, documents, settings and daily copies. It holds personal data: keep it somewhere safe. Daily safety copies are made automatically before the first change of each day; restore with <code>python tools/restore_backup.py</code>.</p>
+  </section>
+  <!-- ------------- End of the code ------------------------------ -->
+
+
+  <!-- ------------- Start Code for System (read-only) ----------------- -->
+  <section class="panel s-wide" aria-labelledby="system-title">
+    <h2 id="system-title" class="panel__title">System</h2>
+    <div class="s-two">
+      <dl class="s-facts">
+        <div><dt>Portal version</dt><dd>{{ system.version }}</dd></div>
+        <div><dt>Python / Django</dt><dd>{{ system.python }} / {{ system.django }}</dd></div>
+        {% for name, version in system.packages %}<div><dt>{{ name }}</dt><dd>{{ version }}</dd></div>{% endfor %}
+        <div><dt>Time zone</dt><dd>{{ system.time_zone }} &middot; now {{ system.now }}</dd></div>
+        <div><dt>Error pages</dt><dd>{% if system.debug %}<span class="s-flag">Technical (developer mode)</span> &ndash; for the HR team start with <code>set RT_DEBUG=0</code>{% else %}Friendly (RT_DEBUG=0){% endif %}</dd></div>
+        <div><dt>Addresses accepted</dt><dd class="s-small">{{ system.allowed_hosts }}</dd></div>
+      </dl>
+      <dl class="s-facts">
+        {% for label, value in system.limits %}<div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>{% endfor %}
+        <div><dt>Where to change</dt><dd class="s-small">Limits: <code>config/settings.py</code> (restart needed). Data folder, debug mode and secret key: environment settings, see README &ldquo;Backups, safety and settings&rdquo;.</dd></div>
+      </dl>
+    </div>
+  </section>
+  <!-- ------------- End of the code ------------------------------ -->
+
+</div>
+
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/settings.js' %}"></script>
+{% endblock %}

@@ -14,6 +14,14 @@
      (partials/_option_field.html): a missing choice is added on the spot and saved for next time. -->
 <form method="post" class="form" enctype="multipart/form-data" novalidate data-option-url="{% url 'tracker:option_add' %}">
   {% csrf_token %}
+  {% if is_edit %}<input type="hidden" name="version" value="{{ version }}">{% endif %}
+
+  {% if is_edit %}
+    <p class="edit-info">Editing <strong>Sr. No. {{ person.sr_no }}</strong>. Changes are saved only when you press &ldquo;Save changes&rdquo;.</p>
+  {% endif %}
+  {% if form_error %}<p class="notice notice--error" role="alert">{{ form_error }}</p>{% endif %}
+  {% if notices_good %}<div class="notice" role="status"><ul class="notice__list">{% for m in notices_good %}<li>{{ m }}</li>{% endfor %}</ul></div>{% endif %}
+  {% if notices_bad %}<div class="notice notice--error" role="alert"><ul class="notice__list">{% for m in notices_bad %}<li>{{ m }}</li>{% endfor %}</ul></div>{% endif %}
 
   {% if error_count %}
     <p class="notice notice--error" role="alert">
@@ -115,6 +123,13 @@
     </div>
   </section>
 
+  {% if is_edit %}
+    <section class="panel">
+      <h2 class="panel__title">Documents</h2>
+      <p class="muted doc-intro">Add, view or delete this candidate's documents (CV, certificates ...) on the
+        <a href="{% url 'tracker:candidate_detail' person.sr_no %}#documents">candidate details page</a>.</p>
+    </section>
+  {% else %}
   <!-- ------------- Start Code for Documents (optional) ----------------- -->
   <section class="panel">
     <h2 class="panel__title">Documents <span class="req">optional</span></h2>
@@ -123,10 +138,12 @@
     {% include "partials/_document_rows.html" %}
   </section>
   <!-- ------------- End of the code ------------------------------ -->
+  {% endif %}
 
   <div class="form__actions">
-    <button type="submit" class="btn btn--primary">Save candidate</button>
-    <a class="btn" href="{% url 'tracker:candidates' %}">Cancel</a>
+    <button type="submit" class="btn btn--primary">{% if is_edit %}Save changes{% else %}Save candidate{% endif %}</button>
+    {% if not is_edit %}<button type="submit" class="btn" name="save_and_new" value="1" title="Save this candidate and open an empty form for the next one">Save and add another</button>{% endif %}
+    <a class="btn" href="{% if is_edit %}{% url 'tracker:candidate_detail' person.sr_no %}{% else %}{% url 'tracker:candidates' %}{% endif %}">Cancel</a>
   </div>
 </form>
 <!-- ------------- End of the code ------------------------------ -->

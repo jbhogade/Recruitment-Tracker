@@ -7,6 +7,17 @@
 
 {% block content %}
 
+<!-- ------------- Start Code for Attention strip (only when something needs action) ----------------- -->
+{% if attention %}
+<section class="attention" aria-label="Needs attention">
+  {% for a in attention %}
+    <p class="attention__item"><span>{{ a.text }}</span> <a href="{{ a.url }}">{{ a.link }}</a></p>
+  {% endfor %}
+</section>
+{% endif %}
+<!-- ------------- End of the code ------------------------------ -->
+
+
 <!-- ------------- Start Code for Hiring pipeline (main feature of the Dashboard) ----------------- -->
 <!-- Shows every candidate by Final Status (Pending, On Hold, Selected, Joined, Rejected).
      Data: "pipeline" list built in tracker/services.py -->
@@ -60,7 +71,10 @@
 
   <!-- ------------- Start Code for Upcoming interviews list ----------------- -->
   <section class="panel" aria-labelledby="upcoming-title">
-    <h2 id="upcoming-title" class="panel__title">Upcoming interviews</h2>
+    <div class="panel__head">
+      <h2 id="upcoming-title" class="panel__title">Upcoming interviews</h2>
+      <a class="panel__link" href="{% url 'tracker:interviews' %}">View all interviews</a>
+    </div>
     {% if upcoming %}
       <ul class="upcoming">
         {% for u in upcoming %}
@@ -70,7 +84,7 @@
               <span>{{ u.date }}</span>
             </div>
             <div class="upcoming__who">
-              <strong>{{ u.name }}</strong>
+              <strong><a class="name-link" href="{% url 'tracker:candidate_detail' u.sr_no %}">{{ u.name }}</a></strong>
               <span>{{ u.position }} &middot; {{ u.department }}</span>
             </div>
             <div class="upcoming__meta">
@@ -112,7 +126,7 @@
     <h2 id="dept-title" class="panel__title">By department</h2>
     <ul class="bars">
       {% for b in by_department %}
-        <li><span class="bars__label">{{ b.label }}</span>
+        <li><span class="bars__label">{% if b.url %}<a class="bars__link" href="{{ b.url }}" title="Show these candidates">{{ b.label }}</a>{% else %}{{ b.label }}{% endif %}</span>
           <span class="bars__track"><span class="bars__fill" style="width: {{ b.width }}%"></span></span>
           <strong class="bars__value">{{ b.count }}</strong></li>
       {% endfor %}
@@ -126,7 +140,7 @@
     <h2 id="source-title" class="panel__title">By reference / source</h2>
     <ul class="bars">
       {% for b in by_source %}
-        <li><span class="bars__label">{{ b.label }}</span>
+        <li><span class="bars__label">{% if b.url %}<a class="bars__link" href="{{ b.url }}" title="Show these candidates">{{ b.label }}</a>{% else %}{{ b.label }}{% endif %}</span>
           <span class="bars__track"><span class="bars__fill" style="width: {{ b.width }}%"></span></span>
           <strong class="bars__value">{{ b.count }}</strong></li>
       {% endfor %}
@@ -140,7 +154,7 @@
     <h2 id="exp-title" class="panel__title">Fresher and experienced</h2>
     <ul class="bars">
       {% for b in experience %}
-        <li><span class="bars__label">{{ b.label }}</span>
+        <li><span class="bars__label">{% if b.url %}<a class="bars__link" href="{{ b.url }}" title="Show these candidates">{{ b.label }}</a>{% else %}{{ b.label }}{% endif %}</span>
           <span class="bars__track"><span class="bars__fill" style="width: {{ b.width }}%"></span></span>
           <strong class="bars__value">{{ b.count }}</strong></li>
       {% endfor %}
@@ -175,7 +189,7 @@
       <tbody>
         {% for r in recent_rows %}
           <tr>
-            <th scope="row">{{ r.name }}</th>
+            <th scope="row"><a class="name-link" href="{% url 'tracker:candidate_detail' r.sr_no %}">{{ r.name }}</a></th>
             <td>{{ r.position }}</td>
             <td>{{ r.department }}</td>
             <td>{{ r.date }}</td>

@@ -38,12 +38,12 @@
 .count--bad { background: color-mix(in srgb, var(--s-rejected) 18%, transparent); color: var(--s-rejected); }
 .problem-list { display: grid; gap: 2px; }
 .table--problems td, .table--problems th { vertical-align: top; }
-.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .table--problems { min-width: 640px; }
 /*-------------- End of the code ------------------------------*/
 
 
 /*-------------- Start Code for Forms on small screens -----------------*/
+@media (min-width: 1500px) { .form__grid { grid-template-columns: repeat(4, 1fr); } .field--wide { grid-column: auto; } }   /* 4 columns: the name field no longer needs two */   /* wide screens: one more column, fields keep a comfortable width */
 @media (max-width: 1000px) { .form__grid { grid-template-columns: repeat(2, 1fr); } }
 @media (max-width: 600px)  { .form__grid { grid-template-columns: 1fr; } .field--wide { grid-column: auto; } }
 /*-------------- End of the code ------------------------------*/
@@ -92,3 +92,14 @@
 @media (max-width: 1000px) { .doc-row { grid-template-columns: 1fr 1fr; } .doc-row__file { grid-column: 1 / -1; } }
 @media (max-width: 560px)  { .doc-row { grid-template-columns: 1fr; } }
 /*-------------- End of the code ------------------------------*/
+
+
+/*-------------- Start Code for Edit form info and Delete confirmation -----------------*/
+.edit-info { color: var(--text-dim); margin: 0; }
+.edit-info strong { color: var(--text); }
+.delete-box { border-color: color-mix(in srgb, var(--s-rejected) 55%, var(--line)); }
+.delete-box__warning { margin: 0 0 14px; font-weight: 600; color: var(--s-rejected); }
+.delete-box__docs { margin: 8px 0 18px; display: grid; gap: 4px; }
+.delete-box__docs li { color: var(--text-dim); }
+/*-------------- End of the code ------------------------------*/
+.doc-intro a { color: var(--accent); }

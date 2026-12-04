@@ -50,10 +50,10 @@
   --accent:    #e6a95a;
   --accent-ink:#2a1a04;
   --s-pending:  #e8c25c;
-  --s-hold:     #bfa6f0;
-  --s-selected: #6fb0f2;
+  --s-hold:     #c6b0f1;
+  --s-selected: #88bef4;
   --s-joined:   #5fd596;
-  --s-rejected: #f08585;
+  --s-rejected: #f4a5a5;
   color-scheme: dark;
 }
 /*-------------- End of the code ------------------------------*/
@@ -70,11 +70,11 @@
   --text-dim:  #5b6678;
   --accent:    #3d5bd9;
   --accent-ink:#ffffff;
-  --s-pending:  #a8680a;
-  --s-hold:     #6f4fc7;
-  --s-selected: #1f62d6;
-  --s-joined:   #167a46;
-  --s-rejected: #c23a3a;
+  --s-pending:  #895508;
+  --s-hold:     #6b4cc1;
+  --s-selected: #1d5cc9;
+  --s-joined:   #146f3f;
+  --s-rejected: #b03434;
   color-scheme: light;
 }
 /*-------------- End of the code ------------------------------*/
@@ -95,7 +95,7 @@
   --s-hold:     #c2aaf5;
   --s-selected: #7cc0ff;
   --s-joined:   #5fdba0;
-  --s-rejected: #f58a8a;
+  --s-rejected: #f69898;
   color-scheme: dark;
 }
 /*-------------- End of the code ------------------------------*/

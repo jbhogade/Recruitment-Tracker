@@ -1,0 +1,31 @@
+/* ==========================================================================
+   File : static/css/settings.css
+   What : Styles used ONLY by the Settings page (two panels, facts lists).
+   ========================================================================== */
+
+/*-------------- Start Code for Layout -----------------*/
+.s-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: start; }
+.s-wide { grid-column: 1 / -1; }
+.s-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 40px; }
+.s-note { margin-top: 14px; }
+.s-theme-reset { margin: 8px 0 0; }
+.s-theme-reset [hidden] { display: none; }
+/*-------------- End of the code ------------------------------*/
+
+
+/*-------------- Start Code for Facts lists -----------------*/
+.s-facts { display: grid; gap: 0; margin: 0 0 16px; }
+.s-facts > div { display: grid; grid-template-columns: 190px 1fr; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.s-facts > div:last-child { border-bottom: 0; }
+.s-facts dt { color: var(--text-dim); font-size: 14px; }
+.s-facts dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.s-small { font-size: 13px; font-weight: 400 !important; color: var(--text-dim); }
+.s-flag { color: var(--s-pending); }
+.s-facts code, .s-note code { font-size: 13px; }
+/*-------------- End of the code ------------------------------*/
+
+
+/*-------------- Start Code for Settings on smaller screens -----------------*/
+@media (max-width: 1200px) { .s-grid, .s-two { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 560px)  { .s-facts > div { grid-template-columns: 1fr; gap: 2px; } }
+/*-------------- End of the code ------------------------------*/

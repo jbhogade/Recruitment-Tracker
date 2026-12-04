@@ -19,10 +19,16 @@ import os
 import socket
 
 # Development-only key. Change it before sharing the portal outside the office.
-SECRET_KEY = "dev-only-change-me-before-real-use"
+# These three settings can be changed WITHOUT editing this file, by setting an environment variable
+# before starting the server (Command Prompt):
+#     set RT_DEBUG=0                         (hide technical error pages: use this for the HR team)
+#     set RT_SECRET_KEY=any-long-random-text
+#     set RT_DATA_DIR=D:\\RecruitmentData       (keep candidates and documents outside the project folder)
+SECRET_KEY = os.environ.get("RT_SECRET_KEY", "dev-only-change-me-before-real-use")
 
-# DEBUG = True shows detailed error pages. Set to False when going live.
-DEBUG = True
+# DEBUG = True shows detailed technical error pages (good for the developer, not for the HR team).
+# RT_DEBUG=0 switches to friendly error pages (templates/404.html, 500.html).
+DEBUG = os.environ.get("RT_DEBUG", "1").strip() != "0"
 
 
 def _detect_allowed_hosts():
@@ -72,6 +78,7 @@ INSTALLED_APPS = [
 # Only the middleware that does not need a database is enabled.
 # (Sessions / login will be added together with the database phase.)
 MIDDLEWARE = [
+    "tracker.middleware.DataFileErrorMiddleware",        # friendly page when the data file is damaged
     "django.middleware.security.SecurityMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -142,15 +149,25 @@ STATICFILES_DIRS = [BASE_DIR / "static"]
 # Until SQL Server is connected, candidates added through the portal or the Import
 # page are kept in a plain file: <project>/data/candidates.json
 # (created automatically on first use, filled with demo data).
-# Uploaded documents are kept next to it in data/documents/. BACK UP THE WHOLE data FOLDER.
+# Uploaded documents are kept next to it in data/documents/. BACK UP THE WHOLE data FOLDER
+# (python tools/backup_data.py). Daily safety copies of the data files go to data/backups/ automatically.
 # To start again with fresh demo data: run  python tools/reset_demo_data.py
-DATA_DIR = BASE_DIR / "data"
+DATA_DIR = Path(os.environ["RT_DATA_DIR"]) if os.environ.get("RT_DATA_DIR") else BASE_DIR / "data"
 
 MAX_UPLOAD_MB = 5          # biggest import file accepted
 MAX_IMPORT_ROWS = 2000     # most candidate rows accepted in one import file
+
+# Shown on the Settings page. Change it when you hand out a new version (and add a line to CHANGELOG.md).
+PORTAL_VERSION = "1.0"
 
 # Candidate documents (CV, certificates...). Files are stored in data/documents/<Sr. No.>/
 MAX_DOCUMENT_MB = 10                  # biggest single document accepted
 MAX_FILES_PER_UPLOAD = 10             # documents that can be sent in one go
 MAX_DOCUMENTS_PER_CANDIDATE = 30      # total documents kept for one candidate
+#-------------- End of the code ------------------------------
+
+
+#-------------- Start Code for Friendly "form expired" page -----------------
+# Shown when a form is sent without a valid security token (for example a page that was open for a very long time).
+CSRF_FAILURE_VIEW = "tracker.views.csrf_failure"
 #-------------- End of the code ------------------------------

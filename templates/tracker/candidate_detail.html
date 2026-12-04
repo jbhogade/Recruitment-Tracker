@@ -19,11 +19,15 @@
 
 
 <!-- ------------- Start Code for Candidate details ----------------- -->
-<!-- Read-only view of one candidate. Editing is planned as the next step (Edit / delete candidate). -->
+<!-- View of one candidate. Edit and Delete buttons open the Edit form / the delete confirmation page. -->
 <section class="panel" aria-labelledby="details-title">
   <div class="panel__head">
     <h2 id="details-title" class="panel__title">Candidate details</h2>
-    <a class="panel__link" href="{% url 'tracker:candidates' %}">Back to all candidates</a>
+    <div class="detail-actions">
+      <a class="btn btn--small btn--primary" href="{% url 'tracker:candidate_edit' person.sr_no %}">Edit candidate</a>
+      <a class="btn btn--small btn--danger" href="{% url 'tracker:candidate_delete' person.sr_no %}">Delete candidate</a>
+      <a class="panel__link" href="{% url 'tracker:candidates' %}">Back to all candidates</a>
+    </div>
   </div>
   <dl class="details">
     {% for f in fields %}
