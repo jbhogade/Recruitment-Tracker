@@ -15,6 +15,7 @@ python tools/changelog_add.py Added "Candidates page created"
 |---|---|
 
 <!-- NEW ENTRIES GO BELOW THIS LINE (newest first) -->
+- **2026-12-05 06:51** | **Added** | Published to GitHub (jbhogade/Recruitment-Tracker): branch update-2026-11-29 pushed, Pull Request #1 created and merged (merge commit cc9975b); main now holds the v1.0 program (79 files) and passes the self-check as a fresh clone; data/ and __pycache__ untracked
 - **2026-12-02 07:59** | **Added** | README.md section 5h (GitHub): first upload and later updates with a Pull Request; tests/run_checks.py checks the GitHub protections (also with real Git when it is installed)
 - **2026-12-02 07:59** | **Added** | .gitignore and .gitattributes: candidate data, documents, backups, virtual environment, zips and .env files can never be uploaded to GitHub; Windows line endings kept for the .bat files
 - **2026-11-30 06:41** | **Changed** | README.md and CLAUDE.md updated (second recheck notes, working-environment rule); open decisions listed: Office / Location field, interview time, login, dependent Position dropdown
