@@ -56,6 +56,7 @@ def list_backups(stem="candidates"):
 
 #-------------- Start Code for Full backup (zip of the whole data folder) -----------------
 SKIP_FOLDERS = {"import_staging", "notices"}      # temporary files are not worth saving
+SKIP_FILES = {"admin_recovery.txt"}                # temporary Admin password: never put it in a backup
 
 
 def write_backup_zip(target):
@@ -66,7 +67,8 @@ def write_backup_zip(target):
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
         for path in sorted(settings.DATA_DIR.rglob("*")):
             relative = path.relative_to(settings.DATA_DIR)
-            if path.is_file() and not SKIP_FOLDERS.intersection(relative.parts) and path.suffix != ".tmp":
+            if (path.is_file() and not SKIP_FOLDERS.intersection(relative.parts)
+                    and path.name not in SKIP_FILES and path.suffix != ".tmp"):
                 archive.write(path, Path("data") / relative)
                 count += 1
     return count

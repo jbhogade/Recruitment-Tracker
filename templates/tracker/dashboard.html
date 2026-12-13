@@ -7,6 +7,12 @@
 
 {% block content %}
 
+<!-- ------------- Start Code for One-time message (for example after a password change) ----------------- -->
+{% for m in notices_good %}<p class="notice" role="status">{{ m }}</p>{% endfor %}
+{% for m in notices_bad %}<p class="notice notice--error" role="alert">{{ m }}</p>{% endfor %}
+<!-- ------------- End of the code ------------------------------ -->
+
+
 <!-- ------------- Start Code for Attention strip (only when something needs action) ----------------- -->
 {% if attention %}
 <section class="attention" aria-label="Needs attention">

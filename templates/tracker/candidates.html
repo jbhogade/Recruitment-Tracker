@@ -90,8 +90,10 @@
     <!-- Export downloads ALL rows that match the current search / filters (not just this page).
          Each menu offers the three file types: CSV, Excel (.xlsx), Excel 97-2003 (.xls). -->
     <div class="toolbar">
-      <a class="btn btn--primary" href="{% url 'tracker:candidate_add' %}">Add candidate</a>
-      <a class="btn" href="{% url 'tracker:candidates_import' %}">Import</a>
+      {% if can_edit %}
+        <a class="btn btn--primary" href="{% url 'tracker:candidate_add' %}">Add candidate</a>
+        <a class="btn" href="{% url 'tracker:candidates_import' %}">Import</a>
+      {% endif %}
 
       <details class="menu">
         <summary class="btn">Export</summary>
@@ -121,7 +123,7 @@
               <a href="{{ c.url }}" title="Sort by {{ c.label }}">{{ c.label }}<span class="sort-arrow" aria-hidden="true">{{ c.arrow }}</span></a>
             </th>
           {% endfor %}
-          <th scope="col" class="col-actions">Actions</th>
+          {% if can_edit %}<th scope="col" class="col-actions">Actions</th>{% endif %}
         </tr>
       </thead>
       <tbody>
@@ -144,6 +146,7 @@
             <td><span class="chip chip--{{ r.final_slug }}">{{ r.final_status }}</span></td>
             <td class="num">{{ r.ctc }}</td>
             <td>{% if r.doc_count %}<a class="doc-link" href="{% url 'tracker:candidate_detail' r.sr_no %}#documents">{{ r.doc_count }} file{{ r.doc_count|pluralize }}</a>{% else %}&ndash;{% endif %}</td>
+            {% if can_edit %}
             <td class="col-actions">
               <!-- Actions menu button (opens the shared menu below). Without JavaScript the plain links stay visible. -->
               <button type="button" class="btn btn--small act-btn" data-row-actions hidden
@@ -153,9 +156,10 @@
                       data-interview="{{ r.interview_status }}" data-final="{{ r.final_status }}" data-docs="{{ r.doc_count }}">Actions <span aria-hidden="true">&#9662;</span></button>
               <span class="act-fallback">
                 <a class="act-link" href="{% url 'tracker:candidate_edit' r.sr_no %}">Edit</a>
-                <a class="act-link act-link--danger" href="{% url 'tracker:candidate_delete' r.sr_no %}">Delete</a>
+                {% if is_admin %}<a class="act-link act-link--danger" href="{% url 'tracker:candidate_delete' r.sr_no %}">Delete</a>{% endif %}
               </span>
             </td>
+            {% endif %}
           </tr>
         {% empty %}
           <tr>
@@ -208,8 +212,10 @@
               data-field="final_status" data-value="{{ st }}">{{ st }}</button>
     {% endfor %}
 
+    {% if is_admin %}
     <hr class="row-menu__line">
     <a role="menuitem" class="row-menu__item row-menu__item--danger" data-url="{% url 'tracker:candidate_delete' 987654321 %}">Delete candidate</a>
+    {% endif %}
 
     <form id="row-status-form" method="post" data-url="{% url 'tracker:candidate_status' 987654321 %}">
       {% csrf_token %}

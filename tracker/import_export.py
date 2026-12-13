@@ -201,8 +201,11 @@ def load_staged(token):
     path = _stage_folder() / f"{token}.json"
     if not path.exists():
         return None
-    rows = json.loads(path.read_text(encoding="utf-8"))
-    return [{**row, "interview_date": date.fromisoformat(row["interview_date"])} for row in rows]
+    try:
+        rows = json.loads(path.read_text(encoding="utf-8"))
+        return [{**row, "interview_date": date.fromisoformat(row["interview_date"])} for row in rows]
+    except (OSError, ValueError, KeyError, TypeError):   # damaged staging file = as if it expired
+        return None
 
 
 def delete_staged(token):

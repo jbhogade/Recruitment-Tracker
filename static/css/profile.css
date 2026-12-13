@@ -1,0 +1,9 @@
+/* ==========================================================================
+   File : static/css/profile.css
+   What : Styles used ONLY by the own Profile page (name + password).
+   ========================================================================== */
+
+/*-------------- Start Code for Profile layout -----------------*/
+.p-panel { max-width: 56rem; }
+.p-sub { font-size: 16px; margin: 8px 0 0; }
+/*-------------- End of the code ------------------------------ */

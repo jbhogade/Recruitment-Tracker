@@ -1,17 +1,27 @@
-<!-- ------------- Start Code for Top bar (page title, date, theme switcher) ----------------- -->
+<!-- ------------- Start Code for Top bar (page title, user, date, theme switcher) ----------------- -->
 <header class="topbar">
   <div>
     <h1 class="topbar__title">{{ page_title }}</h1>
     {% if today_label %}<p class="topbar__date">{{ today_label }}</p>{% endif %}
   </div>
 
-  <!-- Theme switcher: one round button per theme (list comes from tracker/context_processors.py) -->
-  <div class="themes" role="group" aria-label="Choose colour theme">
-    {% for t in THEMES %}
-      <button type="button" class="themes__btn" data-theme-choice="{{ t.key }}"
-              style="--swatch: {{ t.swatch }}" title="{{ t.label }} theme"
-              aria-label="{{ t.label }} theme" aria-pressed="false"></button>
-    {% endfor %}
+  <div class="topbar__right">
+    {% if auth_enabled and user_name %}
+      <span class="topbar__user"><a class="topbar__name" href="{% url 'tracker:profile' %}">{{ display_name }}</a> <span class="topbar__role">{{ user_role_label }}</span></span>
+      <form method="post" action="{% url 'tracker:logout' %}">
+        {% csrf_token %}
+        <button type="submit" class="btn btn--small">Sign out</button>
+      </form>
+    {% endif %}
+
+    <!-- Theme switcher: one round button per theme (list comes from tracker/context_processors.py) -->
+    <div class="themes" role="group" aria-label="Choose colour theme">
+      {% for t in THEMES %}
+        <button type="button" class="themes__btn" data-theme-choice="{{ t.key }}"
+                style="--swatch: {{ t.swatch }}" title="{{ t.label }} theme"
+                aria-label="{{ t.label }} theme" aria-pressed="false"></button>
+      {% endfor %}
+    </div>
   </div>
 </header>
 <!-- ------------- End of the code ------------------------------ -->

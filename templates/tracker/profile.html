@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/forms.css' %}">
+<link rel="stylesheet" href="{% static 'css/profile.css' %}">
+{% endblock %}
+
+{% block content %}
+
+<!-- ------------- Start Code for Profile messages ----------------- -->
+{% if notices_good %}
+  <div class="notice" role="status"><ul class="notice__list">{% for m in notices_good %}<li>{{ m }}</li>{% endfor %}</ul></div>
+{% endif %}
+{% if notices_bad %}
+  <div class="notice notice--error" role="alert"><ul class="notice__list">{% for m in notices_bad %}<li>{{ m }}</li>{% endfor %}</ul></div>
+{% endif %}
+{% if error_count %}
+  <p class="notice notice--error" role="alert">Please correct {{ error_count }} field{{ error_count|pluralize }} marked below. Nothing was saved.</p>
+{% endif %}
+{% if forced %}
+  <p class="notice" role="status">{% if must_change and missing_name %}Type your full name and choose a new password to continue.{% elif must_change %}A temporary password was used. Choose a new password to continue.{% else %}Type your full name to continue.{% endif %}</p>
+{% endif %}
+<!-- ------------- End of the code ------------------------------ -->
+
+
+<!-- ------------- Start Code for Own profile form ----------------- -->
+<section class="panel p-panel">
+  <h2 class="panel__title">Your profile</h2>
+  <p class="edit-info">Username cannot be changed. Role is set by an Admin on the Users page.</p>
+
+  <form method="post" action="{% url 'tracker:profile' %}" class="form" novalidate>
+    {% csrf_token %}
+
+    <div class="form__grid">
+      <div class="field">
+        <label for="p-username">Username</label>
+        <input type="text" id="p-username" value="{{ username }}" disabled>
+      </div>
+
+      <div class="field field--wide{% if errors.full_name %} has-error{% endif %}">
+        <label for="p-full-name">Full name <span class="req">required</span></label>
+        <input type="text" id="p-full-name" name="full_name" value="{{ values.full_name }}" maxlength="80" autocomplete="name"
+               {% if errors.full_name %}aria-invalid="true" aria-describedby="err_full_name"{% endif %}{% if missing_name %} autofocus{% endif %}>
+        {% if errors.full_name %}<p class="field__error" id="err_full_name">{{ errors.full_name }}</p>{% else %}<p class="field__hint">Shown in the top bar. Up to 80 characters.</p>{% endif %}
+      </div>
+    </div>
+
+    <h3 class="p-sub">Password</h3>
+    <p class="field__hint">{% if must_change %}Type the current (temporary) password and a new password.{% else %}Leave all three blank to keep the current password.{% endif %}</p>
+
+    <div class="form__grid">
+      <div class="field{% if errors.current_password %} has-error{% endif %}">
+        <label for="p-current">Current password</label>
+        <input type="password" id="p-current" name="current_password" value="" maxlength="128" autocomplete="current-password"
+               {% if errors.current_password %}aria-invalid="true" aria-describedby="err_current"{% endif %}{% if must_change and not missing_name %} autofocus{% endif %}>
+        {% if errors.current_password %}<p class="field__error" id="err_current">{{ errors.current_password }}</p>{% endif %}
+      </div>
+
+      <div class="field{% if errors.new_password1 %} has-error{% endif %}">
+        <label for="p-new1">New password</label>
+        <input type="password" id="p-new1" name="new_password1" value="" maxlength="128" autocomplete="new-password"
+               {% if errors.new_password1 %}aria-invalid="true" aria-describedby="err_new1"{% endif %}>
+        {% if errors.new_password1 %}<p class="field__error" id="err_new1">{{ errors.new_password1 }}</p>{% else %}<p class="field__hint">At least 8 characters. Must be different from the current password.</p>{% endif %}
+      </div>
+
+      <div class="field{% if errors.new_password2 %} has-error{% endif %}">
+        <label for="p-new2">New password again</label>
+        <input type="password" id="p-new2" name="new_password2" value="" maxlength="128" autocomplete="new-password"
+               {% if errors.new_password2 %}aria-invalid="true" aria-describedby="err_new2"{% endif %}>
+        {% if errors.new_password2 %}<p class="field__error" id="err_new2">{{ errors.new_password2 }}</p>{% endif %}
+      </div>
+    </div>
+
+    <div class="form__actions">
+      <button type="submit" class="btn btn--primary">Save profile</button>
+      {% if not forced %}<a class="btn" href="{% url 'tracker:dashboard' %}">Back to the dashboard</a>{% endif %}
+    </div>
+  </form>
+</section>
+<!-- ------------- End of the code ------------------------------ -->
+
+{% endblock %}

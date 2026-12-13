@@ -34,12 +34,20 @@
        href="{% url 'tracker:reports' %}"{% if active_nav == 'reports' %} aria-current="page"{% endif %}>
       Reports
     </a>
+    {% if auth_enabled and is_admin %}
+    <a class="nav__item {% if active_nav == 'users' %}is-active{% endif %}"
+       href="{% url 'tracker:users' %}"{% if active_nav == 'users' %} aria-current="page"{% endif %}>
+      Users
+    </a>
+    {% endif %}
+    {% if not auth_enabled or is_admin %}
     <a class="nav__item {% if active_nav == 'settings' %}is-active{% endif %}"
        href="{% url 'tracker:settings' %}"{% if active_nav == 'settings' %} aria-current="page"{% endif %}>
       Settings
     </a>
+    {% endif %}
   </nav>
 
-  <p class="sidebar__note">Test data only. Saved in a local file, no database yet.</p>
+  <p class="sidebar__note">{% if auth_enabled %}Signed in as {{ display_name }} ({{ user_role_label }}).{% else %}Offline self-check mode.{% endif %} Data is stored in SQL Server when it is configured.</p>
 </aside>
 <!-- ------------- End of the code ------------------------------ -->

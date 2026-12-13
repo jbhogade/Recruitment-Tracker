@@ -1,0 +1,16 @@
+/* ==========================================================================
+   File : static/css/users.css
+   What : Styles used ONLY by the Users page (add form + logins list).
+   ========================================================================== */
+
+/*-------------- Start Code for Layout -----------------*/
+.u-grid { display: grid; grid-template-columns: minmax(0, 22rem) minmax(0, 1fr); gap: 20px; align-items: start; }
+.u-note { margin-top: 14px; }
+.u-table { min-width: 640px; }
+.u-self th { color: var(--text); }
+/*-------------- End of the code ------------------------------ */
+
+
+/*-------------- Start Code for Users on smaller screens -----------------*/
+@media (max-width: 1200px) { .u-grid { grid-template-columns: minmax(0, 1fr); } }
+/*-------------- End of the code ------------------------------ */

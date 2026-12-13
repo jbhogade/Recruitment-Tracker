@@ -1,0 +1,422 @@
+# ==========================================================================
+# File : tests/db_checks.py
+# What : Checks the SQL Server storage and the login / roles, using a temporary
+#        SQLite database (the same Django models and code, no SQL Server needed).
+#        Started by tests/run_checks.py, not by hand.
+# Use  : python tests/db_checks.py data     (candidates, options, documents)
+#        python tests/db_checks.py auth     (login, Admin / Operator (HR) / Viewer Only / Auditor, Users, Profile)
+# ==========================================================================
+
+#-------------- Start Code for Setup (temporary database and data folder) -----------------
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+PROJECT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(PROJECT))
+os.environ["DJANGO_SETTINGS_MODULE"] = "config.settings"
+os.environ.setdefault("RT_DB_ENGINE", "sqlite")
+BASE = Path(tempfile.mkdtemp(prefix="rt_db_checks_"))
+os.environ.setdefault("RT_DB_PATH", str(BASE / "checks.sqlite3"))
+os.environ.setdefault("RT_DATA_DIR", str(BASE / "data"))
+Mode = (sys.argv[1] if len(sys.argv) > 1 else "data").lower()
+
+import django
+
+django.setup()
+
+from django.conf import settings
+from django.core.files.uploadedfile import SimpleUploadedFile as Upload
+from django.core.management import call_command
+from django.db import connections
+
+settings.DATA_DIR = Path(os.environ["RT_DATA_DIR"])
+settings.DATA_DIR.mkdir(parents=True, exist_ok=True)
+
+from tracker import data_store as ds, documents                      # noqa: E402
+from tracker.candidate_rules import clean_candidate                  # noqa: E402
+
+RESULTS = {"pass": 0, "fail": 0}
+
+
+def check(condition, message):
+    RESULTS["pass" if condition else "fail"] += 1
+    print(("PASS  " if condition else "FAIL  ") + message)
+
+
+def raw_person(**changes):
+    values = {"name": "Checked Person", "contact": "9811100001", "experience": "Fresher",
+              "department": "IT", "position": "Developer", "interview_date": "2026-12-10",
+              "expected_ctc": "2.5", "interview_status": "", "final_status": "", "education": "",
+              "interviewer": "", "source": "", "referred_by": "", "remark": ""}
+    values.update(changes)
+    return values
+
+
+def person(**changes):
+    clean, errors = clean_candidate(raw_person(**changes))
+    return clean, errors
+
+
+call_command("migrate", interactive=False, verbosity=0, run_syncdb=True)
+check(connections["default"].settings_dict["ENGINE"].endswith("sqlite3"), "temporary database is SQLite")
+#-------------- End of the code ------------------------------
+
+
+#-------------- Start Code for Candidate storage -----------------
+def check_storage():
+    ds.reset()
+    added = ds.seed_demo()
+    people = ds.get_candidates()
+    check(added == 34 and len(people) == 34 and [p["sr_no"] for p in people] == list(range(1, 35)),
+          "demo data: 34 rows with Sr. No. 1-34")
+
+    clean, errors = person()
+    saved = ds.add_candidate(clean)
+    check(not errors and saved["sr_no"] == 35 and saved["month_year"] == "Dec 2026",
+          "add candidate: next Sr. No. and Month & Year")
+    check(saved["interview_status"] == "Scheduled" and saved["interviewer"] == "Not assigned"
+          and saved["source"] == "Not specified", "add candidate: blanks get the same defaults as the JSON store")
+
+    key = (ds.contact_digits(clean["contact"]), clean["interview_date"])
+    check(ds.existing_keys().get(key) == 35, "duplicate key (contact + date) is available to the Add form")
+
+    before = ds.record_version(35)
+    changed = ds.update_candidate(35, {"interviewer": "Ms Rao", "final_status": "Selected"})
+    after = ds.record_version(35)
+    check(changed["interviewer"] == "Ms Rao" and changed["final_status"] == "Selected", "update candidate saves only the given fields")
+    check(before != after and ds.record_version(35) == after, "record version changes when a record changes")
+
+    ds.delete_candidate(35)
+    again = ds.add_candidate(person(name="Second Person", contact="9811100002")[0])
+    check(again["sr_no"] == 36, "a deleted Sr. No. is never reused")
+
+    reminder = ds.get_candidate(36)
+    check(reminder["name"] == "Second Person" and ds.get_candidate(9999) is None, "get_candidate returns one person or None")
+
+
+#-------------- End of the code ------------------------------
+
+
+#-------------- Start Code for Dropdown choices -----------------
+def check_options():
+    saved, existed, error = ds.add_option("department", "Quality")
+    check(saved == "Quality" and not existed and not error and "Quality" in ds.option_lists()["department"],
+          "add a dropdown choice")
+    saved, existed, error = ds.add_option("department", "quality")
+    check(saved == "Quality" and existed, "the same name in another spelling reuses the saved value")
+
+    changed, error = ds.rename_option_value("department", "Quality", "Quality Assurance")
+    check(not error and "Quality Assurance" in ds.option_lists()["department"]
+          and "Quality" not in ds.option_lists()["department"], "rename a dropdown choice")
+
+    moved, error = ds.merge_option_values("department", "Quality Assurance", "IT")
+    check(not error and "Quality Assurance" not in ds.option_lists()["department"], "merge a dropdown choice into another")
+
+    ds.add_option("department", "Temporary")
+    check(ds.delete_option_value("department", "Temporary") == "", "delete an unused dropdown choice")
+    check("cannot be changed" in ds.rename_option_value("source", ds.REFERRAL_SOURCE, "Other")[1],
+          "the protected Employee Referral name cannot be renamed")
+    check("cannot be changed" in ds.delete_option_value("source", ds.REFERRAL_SOURCE),
+          "the protected Employee Referral name cannot be deleted")
+    check(ds.add_option("fresher", "Maybe")[2] != "", "an unknown list is refused")
+
+
+#-------------- End of the code ------------------------------
+
+
+#-------------- Start Code for Documents in the database -----------------
+PDF = b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\n" + b"x" * 200
+
+
+def check_documents():
+    from tracker.models import Document
+    document = documents.add_document(1, "CV / Resume", "SQL CV", Upload("cv.pdf", PDF))
+    check(Document.objects.filter(id=document["id"], candidate_id=1).count() == 1, "a document row is saved in the database")
+    check(any(item["id"] == document["id"] for item in documents.list_documents(1)), "the document is listed for its candidate")
+    check(documents.file_path(document).exists(), "the document file stays in data/documents/<Sr. No.>/")
+
+    removed = documents.delete_document(1, document["id"])
+    check(removed and not Document.objects.filter(id=document["id"]).exists()
+          and not documents.file_path(document).exists(), "delete a document removes the row and the file")
+
+    documents.add_document(1, "Other", "One", Upload("one.pdf", PDF))
+    documents.add_document(1, "Other", "Two", Upload("two.pdf", PDF))
+    check(documents.counts_by_candidate().get(1) == 2, "documents are counted per candidate")
+    documents.delete_all_for_candidate(1)
+    check(Document.objects.filter(candidate_id=1).count() == 0, "deleting a candidate removes all its document rows")
+
+
+#-------------- End of the code ------------------------------
+
+
+#-------------- Start Code for Snapshot and reset (tools) -----------------
+def check_snapshot():
+    snapshot = ds.export_snapshot()
+    count = len(snapshot["candidates"])
+    check(snapshot["next_sr_no"] > max(item["sr_no"] for item in snapshot["candidates"]),
+          "export snapshot has every candidate and the next Sr. No.")
+
+    ds.reset()
+    check(ds.get_candidates() == [], "reset removes every candidate")
+    added = ds.import_snapshot(snapshot)
+    check(added == count and len(ds.get_candidates()) == count, "import snapshot brings the candidates back")
+    check(ds.add_candidate(person(name="After Restore", contact="9811100003")[0])["sr_no"] > max(
+        item["sr_no"] for item in snapshot["candidates"]), "imported Snr. No. values keep the counter growing")
+
+
+#-------------- End of the code ------------------------------
+
+
+#-------------- Start Code for Login and roles -----------------
+def make_user(username, role, password="CheckPass123", full_name=None):
+    from django.contrib.auth import get_user_model
+    from tracker.models import UserProfile
+    user = get_user_model().objects.create_user(username=username, password=password)
+    if full_name is None:
+        full_name = username.replace("_", " ").title()
+    UserProfile.objects.update_or_create(user=user, defaults={"role": role, "full_name": full_name})
+    return user, password
+
+
+def check_auth():
+    from django.contrib.auth import get_user_model
+    from django.test import Client
+    from tracker.models import UserProfile
+    User = get_user_model()
+    ds.reset()
+    ds.seed_demo()
+
+    admin, password = make_user("check_admin", UserProfile.ROLE_ADMIN)
+    hr, _ = make_user("check_hr", UserProfile.ROLE_HR)
+    viewer, _ = make_user("check_viewer", UserProfile.ROLE_VIEWER)
+    host = {"HTTP_HOST": "localhost"}
+
+    anonymous = Client()
+    response = anonymous.get("/", **host)
+    check(response.status_code == 302 and "/login/" in response["Location"], "a person who is not signed in is sent to the login page")
+    check(anonymous.get("/login/", **host).status_code == 200, "the login page opens")
+
+    wrong = anonymous.post("/login/", {"username": "check_admin", "password": "wrong"}, **host)
+    check(wrong.status_code == 200 and "Wrong username or password" in wrong.content.decode(), "a wrong password is refused")
+
+    def sign_in(user, secret):
+        client = Client()
+        response = client.post("/login/", {"username": user.get_username(), "password": secret}, **host)
+        return client, response
+
+    admin_client, response = sign_in(admin, password)
+    check(response.status_code == 302, "the Admin signs in")
+    admin_home = admin_client.get("/", **host).content.decode()
+    check("Check Admin" in admin_home and ">Admin<" in admin_home
+          and "Change password" not in admin_home and "/profile/" in admin_home,
+          "the top bar shows Full Name, the role, and a Profile link")
+
+    hr_client, _ = sign_in(hr, "CheckPass123")
+    viewer_client, _ = sign_in(viewer, "CheckPass123")
+
+    check(viewer_client.get("/candidates/", **host).status_code == 200, "a Viewer can open the Candidates page")
+    check(viewer_client.get("/settings/", **host).status_code == 403, "a Viewer cannot open Settings")
+    check(viewer_client.post("/candidates/add/", raw_person(), **host).status_code == 403, "a Viewer cannot add a candidate")
+    check("read only" in viewer_client.get("/candidates/", **host).content.decode(), "the Viewer sees the read-only note")
+
+    check(hr_client.post("/candidates/add/", raw_person(name="From HR"), **host).status_code == 302,
+          "HR can add a candidate")
+    check(hr_client.get("/settings/", **host).status_code == 403, "HR cannot open Settings")
+    check(hr_client.get("/candidates/35/delete/", **host).status_code == 403, "HR cannot delete a candidate")
+
+    check(admin_client.get("/settings/", **host).status_code == 200, "the Admin can open Settings")
+    check(admin_client.get("/candidates/35/delete/", **host).status_code == 200, "the Admin can open the delete page")
+
+    check("Operator (HR)" in hr_client.get("/", **host).content.decode(), "HR is shown as Operator (HR)")
+    check("Viewer Only / Auditor" in viewer_client.get("/", **host).content.decode(), "Viewer is shown as Viewer Only / Auditor")
+
+    # ---- Own Profile (every role) ----
+    for person_client, label in ((admin_client, "Admin"), (hr_client, "Operator"), (viewer_client, "Viewer")):
+        profile_html = person_client.get("/profile/", **host).content.decode()
+        check(person_client.get("/profile/", **host).status_code == 200
+              and 'name="role"' not in profile_html and "Current password" in profile_html,
+              f"{label} can open Profile with no role control")
+    check(admin_client.get("/password-change/", **host).status_code == 302
+          and "/profile/" in admin_client.get("/password-change/", **host)["Location"],
+          "the old change-password address sends a signed-in person to Profile")
+    saved_name = admin_client.post("/profile/", {"full_name": "Priya Sharma"}, **host)
+    admin.profile.refresh_from_db()
+    check(saved_name.status_code == 302 and admin.profile.full_name == "Priya Sharma",
+          "saving Full Name on Profile works")
+    blank_name = admin_client.post("/profile/", {"full_name": "  "}, **host)
+    admin.profile.refresh_from_db()
+    check(blank_name.status_code == 200 and "Type the full name" in blank_name.content.decode()
+          and admin.profile.full_name == "Priya Sharma", "a blank Full Name on Profile is refused")
+    unnamed, unnamed_pw = make_user("no_name_yet", UserProfile.ROLE_HR, full_name="")
+    unnamed_client, _ = sign_in(unnamed, unnamed_pw)
+    check(unnamed_client.get("/", **host).status_code == 302
+          and "/profile/" in unnamed_client.get("/", **host)["Location"],
+          "a login with blank Full Name is sent to Profile")
+    check(unnamed_client.get("/candidates/", **host).status_code == 302
+          and "/profile/" in unnamed_client.get("/candidates/", **host)["Location"],
+          "other pages stay closed until Full Name is saved")
+    named = unnamed_client.post("/profile/", {"full_name": "Late Name"}, **host)
+    unnamed.profile.refresh_from_db()
+    check(named.status_code == 302 and unnamed.profile.full_name == "Late Name"
+          and unnamed_client.get("/", **host).status_code == 200,
+          "saving Full Name opens the portal when no password change is required")
+
+    # ---- Users page (Admin only) ----
+    check(anonymous.get("/users/", **host).status_code == 302 and "/login/" in anonymous.get("/users/", **host)["Location"],
+          "a person who is not signed in is sent to login for Users")
+    check(hr_client.get("/users/", **host).status_code == 403, "Operator (HR) cannot open Users")
+    check(viewer_client.get("/users/", **host).status_code == 403, "Viewer cannot open Users")
+    check(hr_client.post("/users/", {"username": "blocked", "password1": "CheckPass123",
+                                     "password2": "CheckPass123", "role": "HR"}, **host).status_code == 403,
+          "Operator cannot create a login")
+    users_html = admin_client.get("/users/", **host).content.decode()
+    check(admin_client.get("/users/", **host).status_code == 200
+          and "Operator (HR)" in users_html and "Viewer Only / Auditor" in users_html,
+          "the Admin can open Users and sees the role labels")
+    check("/users/" in admin_client.get("/", **host).content.decode()
+          and "/users/" not in hr_client.get("/", **host).content.decode()
+          and "/users/" not in viewer_client.get("/", **host).content.decode(),
+          "Users is in the Admin menu only")
+
+    nameless = admin_client.post("/users/", {"username": "no_full_name", "password1": "TempPass123",
+                                            "password2": "TempPass123", "role": "HR"}, **host)
+    check(nameless.status_code == 200 and "Type the full name" in nameless.content.decode()
+          and User.objects.filter(username="no_full_name").count() == 0,
+          "Admin Users add without Full Name is refused")
+
+    created = admin_client.post("/users/", {"username": "new_operator", "password1": "TempPass123",
+                                            "password2": "TempPass123", "role": "HR",
+                                            "full_name": "New Operator"}, **host)
+    new_op = User.objects.filter(username="new_operator").first()
+    check(created.status_code == 302 and new_op is not None
+          and new_op.profile.role == UserProfile.ROLE_HR and new_op.profile.must_change_password
+          and new_op.profile.full_name == "New Operator",
+          "Admin can create Operator (HR) with Full Name and they must change password")
+    created_viewer = admin_client.post("/users/", {"username": "new_auditor", "password1": "TempPass123",
+                                                   "password2": "TempPass123", "role": "Viewer",
+                                                   "full_name": "New Auditor"}, **host)
+    new_viewer = User.objects.filter(username="new_auditor").first()
+    check(created_viewer.status_code == 302 and new_viewer is not None
+          and new_viewer.profile.role == UserProfile.ROLE_VIEWER,
+          "Admin can create Viewer Only / Auditor")
+
+    op_client, op_login = sign_in(new_op, "TempPass123")
+    check(op_login.status_code == 302, "the new Operator signs in with the temporary password")
+    check(op_client.get("/", **host).status_code == 302
+          and "/profile/" in op_client.get("/", **host)["Location"],
+          "the new Operator is sent to Profile at first sign-in")
+
+    refused = admin_client.post("/users/", {"username": "bad name", "password1": "TempPass123",
+                                            "password2": "TempPass123", "role": "HR"}, **host)
+    check(refused.status_code == 200 and "already used" not in refused.content.decode()
+          and User.objects.filter(username="bad name").count() == 0, "an invalid username is refused")
+
+    self_off = admin_client.post(f"/users/{admin.get_username()}/edit/",
+                                 {"role": "Admin", "is_active": "0", "full_name": "Check Admin"}, **host)
+    admin.refresh_from_db()
+    check(self_off.status_code == 200 and "cannot switch your own account off" in self_off.content.decode()
+          and admin.is_active, "an Admin cannot switch themselves Off")
+    demote = admin_client.post(f"/users/{admin.get_username()}/edit/",
+                               {"role": "HR", "is_active": "1", "full_name": "Check Admin"}, **host)
+    admin.profile.refresh_from_db()
+    check(demote.status_code == 200 and "last active Admin" in demote.content.decode()
+          and admin.profile.role == UserProfile.ROLE_ADMIN,
+          "the last active Admin cannot be demoted")
+    check(admin_client.get("/users/missing_user/edit/", **host).status_code == 404,
+          "unknown username on Edit is 404")
+
+    check(viewer_client.post("/logout/", **host).status_code == 302, "Sign out works")
+    check(viewer_client.get("/candidates/", **host).status_code == 302, "after signing out the pages are closed again")
+    probe, _ = sign_in(admin, password)
+    check(probe.get("/logout/", **host).status_code == 405, "Sign out is only accepted as a form post")
+
+    # ---- Admin recovery: no active Admin left -> one is recreated with a temporary password ----
+    from io import StringIO
+    from tracker.recovery import RECOVERY_FILENAME, ensure_admin_account
+    UserProfile.objects.filter(role=UserProfile.ROLE_ADMIN).update(role=UserProfile.ROLE_VIEWER)
+    User.objects.filter(is_superuser=True).update(is_superuser=False, is_staff=False)
+    os.environ["RT_ADMIN_USER"] = "recovery_check"
+
+    result = ensure_admin_account()
+    recovered = User.objects.get(username="recovery_check")
+    recovery_file = settings.DATA_DIR / RECOVERY_FILENAME
+    check(result is not None and result["created"] and bool(result["password"]),
+          "recovery helper creates one Admin with a random temporary password")
+    check(recovered.profile.role == UserProfile.ROLE_ADMIN and recovered.profile.must_change_password,
+          "the recovered account is Admin and must choose a new password")
+    check(recovery_file.exists(), "the temporary password is written to admin_recovery.txt")
+    check(ensure_admin_account() is None, "recovery does nothing while an active Admin exists")
+
+    recovered.delete()
+    check(not User.objects.filter(is_superuser=True, is_active=True).exists(),
+          "no active Admin is left after the test deletes the row")
+
+    anonymous = Client()
+    response = anonymous.get("/login/", **host)
+    check(response.status_code == 200 and "was recreated" in response.content.decode(),
+          "opening the sign-in page recreates the missing Admin")
+    recovered = User.objects.get(username="recovery_check")
+    text = recovery_file.read_text(encoding="utf-8")
+    temp = [line.split(":", 1)[1].strip() for line in text.splitlines()
+            if line.startswith("Temporary password:")][0]
+    check(recovered.profile.role == UserProfile.ROLE_ADMIN and bool(temp),
+          "the recreated Admin and its temporary password are saved")
+
+    client = Client()
+    response = client.post("/login/", {"username": "recovery_check", "password": temp}, **host)
+    check(response.status_code == 302, "the recreated Admin signs in with the temporary password")
+    response = client.get("/", **host)
+    check(response.status_code == 302 and "/profile/" in response["Location"],
+          "the first sign-in is sent to Profile")
+    response = client.get("/candidates/", **host)
+    check(response.status_code == 302 and "/profile/" in response["Location"],
+          "other pages stay closed until Profile is finished")
+    response = client.get("/password-change/", **host)
+    check(response.status_code == 302 and "/profile/" in response["Location"],
+          "the old change-password address redirects to Profile")
+    response = client.get("/profile/", **host)
+    check(response.status_code == 200 and "Current password" in response.content.decode(),
+          "the Profile page opens for the recovered Admin")
+    name_only = client.post("/profile/", {"full_name": "Recovery Admin"}, **host)
+    recovered.profile.refresh_from_db()
+    check(name_only.status_code == 200 and recovered.profile.must_change_password,
+          "Full Name alone does not clear a forced password change")
+    response = client.post("/profile/", {"full_name": "Recovery Admin",
+                                         "current_password": temp,
+                                         "new_password1": "NewStrongPass123",
+                                         "new_password2": "NewStrongPass123"}, **host)
+    recovered.refresh_from_db()
+    recovered.profile.refresh_from_db()
+    check(response.status_code == 302, "a new password and Full Name are accepted")
+    check(not recovery_file.exists() and not recovered.profile.must_change_password
+          and recovered.profile.full_name == "Recovery Admin",
+          "the temporary file is deleted and the forced change is cleared")
+    check(client.get("/", **host).status_code == 200, "the portal opens after Profile is saved")
+
+    output = StringIO()
+    call_command("ensure_admin", "--username", "recovery_check", stdout=output)
+    check("already exists" in output.getvalue(), "ensure_admin changes nothing while an Admin exists")
+    call_command("ensure_admin", "--username", "recovery_check", "--force",
+                 "--password", "AnotherStrong123", stdout=StringIO())
+    recovered.refresh_from_db()
+    check(recovered.check_password("AnotherStrong123") and recovered.profile.must_change_password,
+          "ensure_admin --force resets the password and forces a change")
+
+
+#-------------- End of the code ------------------------------
+
+
+#-------------- Start Code for Run the chosen checks -----------------
+if Mode == "auth":
+    check_auth()
+else:
+    check_storage()
+    check_options()
+    check_documents()
+    check_snapshot()
+
+print(f"\nSUMMARY {RESULTS['pass'] + RESULTS['fail']} checks, {RESULTS['pass']} passed, {RESULTS['fail']} FAILED")
+sys.exit(1 if RESULTS["fail"] else 0)
+#-------------- End of the code ------------------------------

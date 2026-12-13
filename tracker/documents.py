@@ -123,6 +123,15 @@ def _list_file():
 
 
 def _read_all():
+    """The document list. From the SQL Server table when a database is configured, otherwise documents.json."""
+    if getattr(settings, "USE_SQL_STORAGE", False):
+        from .models import Document
+        return [
+            {"id": item.id, "sr_no": item.candidate_id, "doc_type": item.doc_type, "title": item.title,
+             "original_name": item.original_name, "stored_name": item.stored_name, "ext": item.ext,
+             "size": item.size, "uploaded_at": item.uploaded_at.isoformat(timespec="seconds")}
+            for item in Document.objects.all()
+        ]
     path = _list_file()
     if not path.exists():
         return []
@@ -215,8 +224,14 @@ def add_document(sr_no, doc_type, title, uploaded):
             "original_name": original, "stored_name": stored, "ext": ext,
             "size": uploaded.size, "uploaded_at": datetime.now().isoformat(timespec="seconds"),
         }
-        items.append(record)
-        _write_all(items)
+        if getattr(settings, "USE_SQL_STORAGE", False):
+            from .models import Document
+            Document.objects.create(
+                id=doc_id, candidate_id=int(sr_no), doc_type=doc_type, title=title,
+                original_name=original, stored_name=stored, ext=ext, size=uploaded.size)
+        else:
+            items.append(record)
+            _write_all(items)
     return record
 
 
@@ -245,7 +260,11 @@ def delete_document(sr_no, doc_id):
         record = get_document(sr_no, doc_id)
         if not record:
             return None
-        _write_all([i for i in _read_all() if i["id"] != doc_id])
+        if getattr(settings, "USE_SQL_STORAGE", False):
+            from .models import Document
+            Document.objects.filter(id=doc_id, candidate_id=int(sr_no)).delete()
+        else:
+            _write_all([i for i in _read_all() if i["id"] != doc_id])
         file_path(record).unlink(missing_ok=True)
     return record
 
@@ -256,7 +275,10 @@ def delete_all_for_candidate(sr_no):
     with _LOCK:
         items = _read_all()
         mine = [i for i in items if i["sr_no"] == int(sr_no)]
-        if mine:
+        if getattr(settings, "USE_SQL_STORAGE", False):
+            from .models import Document
+            Document.objects.filter(candidate_id=int(sr_no)).delete()
+        elif mine:
             _write_all([i for i in items if i["sr_no"] != int(sr_no)])
         shutil.rmtree(settings.DATA_DIR / "documents" / f"{int(sr_no):06d}", ignore_errors=True)
     return len(mine)

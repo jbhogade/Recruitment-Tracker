@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+
+<!-- ------------- Start Code for Database not reachable page ----------------- -->
+{% block title %}Database not reachable{% endblock %}
+
+{% block content %}
+<section class="panel">
+  <h2 class="panel__title">The database is not reachable</h2>
+  <p>The portal could not open the <strong>Recruitment Tracker</strong> database on the SQL Server.
+     Nothing was changed. Ask the IT administrator to check the steps below, then reload this page.</p>
+
+  <dl class="s-facts">
+    <div><dt>Server</dt><dd><code>{{ server }}</code></dd></div>
+    <div><dt>Database</dt><dd><code>{{ database }}</code></dd></div>
+    <div><dt>Connection</dt><dd>{{ engine }}</dd></div>
+  </dl>
+
+  <h3 class="panel__title">What to check</h3>
+  <ol class="s-steps">
+    <li>The SQL Server service is running on <code>{{ server }}</code>.</li>
+    <li>The database <code>{{ database }}</code> exists. If it is new, run <code>Setup-RecruitmentTracker-v1-0.bat</code> once (or <code>python tools/create_database.py</code>).</li>
+    <li>The tables exist: <code>python manage.py migrate</code>.</li>
+    <li>The sign-in used by the portal is allowed to open the database (Windows account, or the SQL login in <code>RT_DB_USER</code>).</li>
+    <li>The settings <code>RT_DB_SERVER</code>, <code>RT_DB_NAME</code> and <code>RT_DB_DRIVER</code> point to the right SQL Server.</li>
+  </ol>
+
+  <p class="field__hint">The rest of the portal is waiting safely: no candidate was added, changed or deleted while the database was unavailable.</p>
+</section>
+{% endblock %}
+<!-- ------------- End of the code ------------------------------ -->

@@ -7,11 +7,16 @@
 #-------------- Start Code for Page URL list -----------------
 from django.urls import path
 
-from . import views
+from . import auth_views, views
 
 app_name = "tracker"
 
 urlpatterns = [
+    # Sign in / sign out (login is on when a database is configured)
+    path("login/", auth_views.login_view, name="login"),
+    path("logout/", auth_views.logout_view, name="logout"),
+    path("password-change/", auth_views.password_change_view, name="password_change"),
+    path("profile/", views.profile_page, name="profile"),
     # Home page = Dashboard
     path("", views.dashboard, name="dashboard"),
     # Candidates page (full list with search, filters, sorting)
@@ -50,6 +55,9 @@ urlpatterns = [
     path("settings/", views.settings_page, name="settings"),
     path("settings/save/", views.settings_save, name="settings_save"),
     path("settings/backup/", views.settings_backup, name="settings_backup"),
+    # Users (Admin only): list, add, edit
+    path("users/", views.users_page, name="users"),
+    path("users/<str:username>/edit/", views.user_edit, name="user_edit"),
     # (next pages will be added here, one by one)
 ]
 #-------------- End of the code ------------------------------

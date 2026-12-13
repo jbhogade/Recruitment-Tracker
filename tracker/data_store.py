@@ -396,3 +396,85 @@ def delete_option_value(field, value):
         _drop_extra(field, value)
     return ""
 #-------------- End of the code ------------------------------
+
+
+#-------------- Start Code for demo data, snapshot and reset (tools) -----------------
+# The same functions exist in data_store_sql.py, so the tools work with both stores.
+def seed_demo():
+    """Create the demo candidates once, when there are no saved candidates. Returns how many were added."""
+    path = _data_file()
+    if path.exists():
+        return 0
+    people = _demo_candidates()
+    _write_all([_to_file_format(person) for person in people])
+    return len(people)
+
+
+def export_snapshot():
+    """The whole candidate file as a dictionary (used by the backup tool)."""
+    return _read_doc()
+
+
+def import_snapshot(doc):
+    """Insert candidates from a snapshot, skipping Sr. No. values that already exist."""
+    if not isinstance(doc, dict) or not isinstance(doc.get("candidates"), list):
+        raise ValueError("The snapshot is not a Recruitment Tracker data file.")
+    with _LOCK:
+        current = _read_doc()
+        known = {item["sr_no"] for item in current["candidates"]}
+        added = 0
+        for item in doc["candidates"]:
+            try:
+                sr_no = int(item["sr_no"])
+                date.fromisoformat(str(item["interview_date"])[:10])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if sr_no in known:
+                continue
+            current["candidates"].append(item)
+            known.add(sr_no)
+            added += 1
+        if added:
+            _write_all(current["candidates"], next_sr_no=max(current.get("next_sr_no", 0), doc.get("next_sr_no", 0)))
+    return added
+
+
+def reset(seed_demo_data=False):
+    """Remove every saved candidate and dropdown choice (tool: reset demo data)."""
+    with _LOCK:
+        _data_file().unlink(missing_ok=True)
+        _options_file().unlink(missing_ok=True)
+    if seed_demo_data:
+        seed_demo()
+#-------------- End of the code ------------------------------
+
+
+#-------------- Start Code for Choosing SQL Server or the JSON fallback -----------------
+# When a database is configured (RT_DB_ENGINE=sqlserver, or sqlite for the self-check),
+# the functions above are replaced by the SQL Server versions. Pages and tools do not change.
+if getattr(settings, "USE_SQL_STORAGE", False):
+    from . import data_store_sql as _sql
+
+    globals().update({
+        "get_candidates": _sql.get_candidates,
+        "get_candidate": _sql.get_candidate,
+        "contact_digits": _sql.contact_digits,
+        "existing_keys": _sql.existing_keys,
+        "add_candidates": _sql.add_candidates,
+        "add_candidate": _sql.add_candidate,
+        "update_candidate": _sql.update_candidate,
+        "delete_candidate": _sql.delete_candidate,
+        "record_version": _sql.record_version,
+        "option_extras": _sql.option_extras,
+        "same_text": _sql.same_text,
+        "option_lists": _sql.option_lists,
+        "add_option": _sql.add_option,
+        "rename_option_value": _sql.rename_option_value,
+        "merge_option_values": _sql.merge_option_values,
+        "delete_option_value": _sql.delete_option_value,
+        "seed_demo": _sql.seed_demo,
+        "export_snapshot": _sql.export_snapshot,
+        "import_snapshot": _sql.import_snapshot,
+        "reset": _sql.reset,
+    })
+#-------------- End of the code ------------------------------
