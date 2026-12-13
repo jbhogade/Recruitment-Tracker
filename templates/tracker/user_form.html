@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/forms.css' %}">
+<link rel="stylesheet" href="{% static 'css/users.css' %}">
+{% endblock %}
+
+{% block content %}
+
+<!-- ------------- Start Code for Edit login form ----------------- -->
+{% if notices_good %}
+  <div class="notice" role="status"><ul class="notice__list">{% for m in notices_good %}<li>{{ m }}</li>{% endfor %}</ul></div>
+{% endif %}
+{% if notices_bad %}
+  <div class="notice notice--error" role="alert"><ul class="notice__list">{% for m in notices_bad %}<li>{{ m }}</li>{% endfor %}</ul></div>
+{% endif %}
+{% if errors.form %}<p class="notice notice--error" role="alert">{{ errors.form }}</p>{% endif %}
+{% if error_count %}
+  <p class="notice notice--error" role="alert">Please correct {{ error_count }} field{{ error_count|pluralize }} marked below. Nothing was saved.</p>
+{% endif %}
+
+<section class="panel">
+  <h2 class="panel__title">Edit login</h2>
+  <p class="edit-info">Username <strong>{{ username }}</strong> cannot be changed.{% if is_self %} This is your own account.{% endif %}</p>
+
+  <form method="post" action="{% url 'tracker:user_edit' username %}" class="form" novalidate>
+    {% csrf_token %}
+
+    <div class="form__grid">
+      <div class="field">
+        <label for="u-username">Username</label>
+        <input type="text" id="u-username" value="{{ username }}" disabled>
+      </div>
+
+      <div class="field{% if errors.full_name %} has-error{% endif %}">
+        <label for="u-full-name">Full name <span class="req">required</span></label>
+        <input type="text" id="u-full-name" name="full_name" value="{{ values.full_name }}" maxlength="80" autocomplete="name"
+               {% if errors.full_name %}aria-invalid="true" aria-describedby="err_full_name"{% endif %}>
+        {% if errors.full_name %}<p class="field__error" id="err_full_name">{{ errors.full_name }}</p>{% endif %}
+      </div>
+
+      <div class="field{% if errors.role %} has-error{% endif %}">
+        <label for="u-role">Role</label>
+        <select id="u-role" name="role"{% if errors.role %} aria-invalid="true" aria-describedby="err_role"{% endif %}>
+          {% for value, label in role_options %}
+            <option value="{{ value }}"{% if value == values.role %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        {% if errors.role %}<p class="field__error" id="err_role">{{ errors.role }}</p>{% endif %}
+      </div>
+
+      <div class="field{% if errors.is_active %} has-error{% endif %}">
+        <label for="u-active">Active</label>
+        <select id="u-active" name="is_active"{% if errors.is_active %} aria-invalid="true" aria-describedby="err_active"{% endif %}>
+          <option value="1"{% if values.is_active %} selected{% endif %}>Active</option>
+          <option value="0"{% if not values.is_active %} selected{% endif %}>Off</option>
+        </select>
+        {% if errors.is_active %}<p class="field__error" id="err_active">{{ errors.is_active }}</p>{% else %}<p class="field__hint">Off stops sign-in. You cannot switch your own account off.</p>{% endif %}
+      </div>
+
+      <div class="field{% if errors.password1 %} has-error{% endif %}">
+        <label for="u-password1">New password</label>
+        <input type="password" id="u-password1" name="password1" value="" maxlength="128" autocomplete="new-password"
+               {% if errors.password1 %}aria-invalid="true" aria-describedby="err_password1"{% endif %}>
+        {% if errors.password1 %}<p class="field__error" id="err_password1">{{ errors.password1 }}</p>{% else %}<p class="field__hint">Leave blank to keep the current password. A new password must be chosen at the next sign-in.</p>{% endif %}
+      </div>
+
+      <div class="field{% if errors.password2 %} has-error{% endif %}">
+        <label for="u-password2">New password again</label>
+        <input type="password" id="u-password2" name="password2" value="" maxlength="128" autocomplete="new-password"
+               {% if errors.password2 %}aria-invalid="true" aria-describedby="err_password2"{% endif %}>
+        {% if errors.password2 %}<p class="field__error" id="err_password2">{{ errors.password2 }}</p>{% endif %}
+      </div>
+    </div>
+
+    <div class="form__actions">
+      <button type="submit" class="btn btn--primary">Save changes</button>
+      <a class="btn" href="{% url 'tracker:users' %}">Back to Users</a>
+    </div>
+  </form>
+</section>
+<!-- ------------- End of the code ------------------------------ -->
+
+{% endblock %}

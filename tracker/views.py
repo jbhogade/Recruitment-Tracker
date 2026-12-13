@@ -10,13 +10,15 @@ import tempfile
 from datetime import datetime
 
 from django.conf import settings
+from django.contrib.auth import update_session_auth_hash
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
-from . import app_settings, backups, data_store, documents, import_export, interviews as interview_schedule, masters, notices, reports as report_logic, system_info
+from . import app_settings, backups, data_store, documents, import_export, interviews as interview_schedule, masters, notices, profile as own_profile, reports as report_logic, system_info, users as user_accounts
+from .access import require_roles
 from .candidate_rules import (OPTION_FIELDS, REFERRAL_SOURCE, STATUS_FIELDS, clean_candidate, clean_interview_update,
                               clean_status_value)
 from .dummy_data import FINAL_STATUSES, INTERVIEW_STATUSES
@@ -32,6 +34,7 @@ def dashboard(request):
     context = build_dashboard_context()   # all calculations live in services.py
     context["page_title"] = "Dashboard"
     context["active_nav"] = "dashboard"
+    context["notices_good"], context["notices_bad"] = notices.take(request.GET.get("n", ""))
     return render(request, "tracker/dashboard.html", context)
 #-------------- End of the code ------------------------------
 
@@ -154,6 +157,7 @@ def _duplicate_error(clean, own_sr_no=None):
 
 
 #-------------- Start Code for Add Candidate page view -----------------
+@require_roles("Admin", "HR")
 def candidate_add(request):
     """Add Candidate form. Checks every field with the same rules as Import."""
     values = {"interview_status": "Scheduled", "final_status": "Pending"}
@@ -196,6 +200,7 @@ def _values_from_person(person):
     }
 
 
+@require_roles("Admin", "HR")
 def candidate_edit(request, sr_no):
     """Edit Candidate form: same fields and rules as Add. Documents are managed on the details page.
     A hidden "version" stops one user overwriting changes another user made while this form was open."""
@@ -224,6 +229,7 @@ def candidate_edit(request, sr_no):
 
 
 #-------------- Start Code for Delete Candidate page view -----------------
+@require_roles("Admin")
 def candidate_delete(request, sr_no):
     """Delete a candidate. GET shows a confirmation page (nothing is deleted). POST deletes the
     candidate AND all of the candidate's documents, then returns to the list."""
@@ -256,6 +262,7 @@ def _import_context(**extra):
     }
 
 
+@require_roles("Admin", "HR")
 def candidates_import(request):
     """Import page. GET = upload form. POST = check the file and show a preview (nothing is saved yet)."""
     if request.method != "POST":
@@ -277,6 +284,7 @@ def candidates_import(request):
 
 
 @require_POST
+@require_roles("Admin", "HR")
 def candidates_import_confirm(request):
     """Second step: really save the rows that passed the check."""
     token = request.POST.get("token", "")
@@ -303,6 +311,7 @@ def candidates_import_confirm(request):
 
 #-------------- Start Code for (+) button: add a new dropdown choice -----------------
 @require_POST
+@require_roles("Admin", "HR")
 def option_add(request):
     """Called by the (+) button on the Add form. Saves a new choice (for example a new
     Education) and answers with JSON so the page can add it to the dropdown without reloading."""
@@ -384,6 +393,7 @@ def candidate_detail(request, sr_no):
 
 
 @require_POST
+@require_roles("Admin", "HR")
 def document_upload(request, sr_no):
     """Add documents to an existing candidate."""
     _candidate_or_404(sr_no)
@@ -410,6 +420,7 @@ def document_file(request, sr_no, doc_id):
 
 
 @require_POST
+@require_roles("Admin", "HR")
 def document_delete(request, sr_no, doc_id):
     """Delete one document (the file and its entry)."""
     removed = documents.delete_document(sr_no, doc_id)
@@ -443,6 +454,7 @@ def _safe_return_url(request, prefixes=("/interviews/",), default="tracker:inter
 
 
 @require_POST
+@require_roles("Admin", "HR")
 def interview_update(request, sr_no):
     """Quick update of one interview: date, interview status, interviewer and final status.
     (All other candidate fields stay as they are; the full Edit page comes later.)"""
@@ -469,6 +481,7 @@ def interview_update(request, sr_no):
 
 #-------------- Start Code for Quick status change (Actions menu on the Candidates list) -----------------
 @require_POST
+@require_roles("Admin", "HR")
 def candidate_status(request, sr_no):
     """Change ONE status of a candidate with one click: Interview Status or Final Status.
     Nothing else on the candidate changes."""
@@ -516,6 +529,7 @@ def _back_to_masters(kind, good=None, bad=None):
 
 
 @require_POST
+@require_roles("Admin", "HR")
 def master_add(request, kind):
     """Add a new department / position (same list the (+) button on the Add form uses)."""
     field = _master_field(kind)
@@ -529,6 +543,7 @@ def master_add(request, kind):
 
 
 @require_POST
+@require_roles("Admin", "HR")
 def master_rename(request, kind):
     """Rename a department / position everywhere (all candidates that use it change too)."""
     field = _master_field(kind)
@@ -542,6 +557,7 @@ def master_rename(request, kind):
 
 
 @require_POST
+@require_roles("Admin", "HR")
 def master_merge(request, kind):
     """Move every candidate from one department / position to another and remove the first."""
     field = _master_field(kind)
@@ -555,6 +571,7 @@ def master_merge(request, kind):
 
 
 @require_POST
+@require_roles("Admin")
 def master_delete(request, kind):
     """Delete a department / position that no candidate uses."""
     field = _master_field(kind)
@@ -608,6 +625,7 @@ def _settings_page(request, values=None, errors=None):
     }, status=200)
 
 
+@require_roles("Admin")
 def settings_page(request):
     """Settings: portal name, team name, default theme, default rows per page; what is saved and the backup;
     system facts."""
@@ -615,6 +633,7 @@ def settings_page(request):
 
 
 @require_POST
+@require_roles("Admin")
 def settings_save(request):
     """Save the four editable settings (nothing is saved while any value is wrong)."""
     values = {key: request.POST.get(key, "") for key in app_settings.DEFAULTS}
@@ -626,6 +645,7 @@ def settings_save(request):
 
 
 @require_POST
+@require_roles("Admin")
 def settings_backup(request):
     """Download one zip with everything the portal saved (candidates, documents, settings, daily copies)."""
     handle = tempfile.TemporaryFile()                  # removed automatically when the download is finished
@@ -633,4 +653,149 @@ def settings_backup(request):
     handle.seek(0)
     name = f"RecruitmentTracker_data_{datetime.now():%Y-%m-%d_%H-%M-%S}.zip"
     return FileResponse(handle, as_attachment=True, filename=name, content_type="application/zip")
+#-------------- End of the code ------------------------------
+
+
+#-------------- Start Code for Users page (Admin only) -----------------
+def _users_page(request, values=None, errors=None):
+    """Show the list and the Add form. Typed values stay when a save was refused."""
+    if not settings.AUTH_ENABLED:
+        return redirect("tracker:dashboard")
+    good, bad = notices.take(request.GET.get("n", ""))
+    return render(request, "tracker/users.html", {
+        "page_title": "Users",
+        "active_nav": "users",
+        "notices_good": good,
+        "notices_bad": bad,
+        "accounts": user_accounts.list_accounts(request.user.get_username() if request.user.is_authenticated else ""),
+        "role_options": user_accounts.ROLE_OPTIONS,
+        "values": values or {"username": "", "full_name": "", "role": "HR"},
+        "errors": errors or {},
+        "error_count": len([k for k in (errors or {}) if k != "form"]),
+    })
+
+
+@require_roles("Admin")
+def users_page(request):
+    """Users: list of logins and the form to add one."""
+    if not settings.AUTH_ENABLED:
+        return redirect("tracker:dashboard")
+    if request.method == "POST":
+        values = {
+            "username": request.POST.get("username", ""),
+            "full_name": request.POST.get("full_name", ""),
+            "role": request.POST.get("role", ""),
+        }
+        created, errors = user_accounts.create_account(
+            values["username"],
+            request.POST.get("password1", ""),
+            request.POST.get("password2", ""),
+            values["role"],
+            values["full_name"],
+        )
+        if errors:
+            return _users_page(request, values=values, errors=errors)
+        token = notices.stash([
+            f"Login created: {created.get_username()} ({user_accounts.role_label(created.profile.role)}). "
+            "They must choose a new password at first sign-in."
+        ])
+        return redirect(f"{reverse('tracker:users')}?n={token}")
+    return _users_page(request)
+
+
+def _user_form(request, account, values=None, errors=None):
+    """Show the Edit form for one login."""
+    profile = user_accounts.profile_of(account)
+    current = values or {
+        "full_name": profile.full_name,
+        "role": profile.role,
+        "is_active": account.is_active,
+    }
+    good, bad = notices.take(request.GET.get("n", ""))
+    return render(request, "tracker/user_form.html", {
+        "page_title": f"Edit user {account.get_username()}",
+        "active_nav": "users",
+        "notices_good": good,
+        "notices_bad": bad,
+        "account": account,
+        "username": account.get_username(),
+        "role_options": user_accounts.ROLE_OPTIONS,
+        "values": current,
+        "errors": errors or {},
+        "error_count": len([k for k in (errors or {}) if k != "form"]),
+        "is_self": request.user.is_authenticated and account.pk == request.user.pk,
+    })
+
+
+@require_roles("Admin")
+def user_edit(request, username):
+    """Edit one login: role, Active / Off, optional password reset."""
+    if not settings.AUTH_ENABLED:
+        return redirect("tracker:dashboard")
+    account = user_accounts.get_account(username)
+    if account is None:
+        raise Http404("Unknown user.")
+    if request.method != "POST":
+        return _user_form(request, account)
+    values = {
+        "full_name": request.POST.get("full_name", ""),
+        "role": request.POST.get("role", ""),
+        "is_active": request.POST.get("is_active") == "1",
+    }
+    _user, errors = user_accounts.update_account(
+        account,
+        values["role"],
+        values["is_active"],
+        request.POST.get("password1", ""),
+        request.POST.get("password2", ""),
+        request.user,
+        values["full_name"],
+    )
+    if errors:
+        return _user_form(request, account, values=values, errors=errors)
+    token = notices.stash([f"Login updated: {account.get_username()}."])
+    return redirect(f"{reverse('tracker:users')}?n={token}")
+#-------------- End of the code ------------------------------
+
+
+#-------------- Start Code for Own Profile page -----------------
+def profile_page(request):
+    """Own Profile: Full Name and optional password. Role is not edited here."""
+    if not settings.AUTH_ENABLED:
+        return redirect("tracker:dashboard")
+    if not request.user.is_authenticated:
+        return redirect(settings.LOGIN_URL)
+
+    must_change, missing_name = own_profile._profile_flags(request.user)
+    values = {"full_name": (request.user.profile.full_name if hasattr(request.user, "profile") else "") or ""}
+    errors = {}
+    if request.method == "POST":
+        values["full_name"] = request.POST.get("full_name", "")
+        saved, errors = own_profile.save_own_profile(
+            request.user,
+            values["full_name"],
+            request.POST.get("current_password", ""),
+            request.POST.get("new_password1", ""),
+            request.POST.get("new_password2", ""),
+        )
+        if not errors:
+            if request.POST.get("current_password") or request.POST.get("new_password1"):
+                update_session_auth_hash(request, request.user)
+            token = notices.stash(["Profile saved."])
+            return redirect(f"{reverse('tracker:profile')}?n={token}")
+
+    good, bad = notices.take(request.GET.get("n", ""))
+    return render(request, "tracker/profile.html", {
+        "page_title": "Profile",
+        "active_nav": "profile",
+        "notices_good": good,
+        "notices_bad": bad,
+        "username": request.user.get_username(),
+        "values": values,
+        "errors": errors,
+        "error_count": len(errors),
+        "must_change": must_change,
+        "missing_name": missing_name,
+        "forced": must_change or missing_name,
+    })
 #-------------- End of the code ------------------------------

@@ -88,7 +88,7 @@
         {% if result_count %}Showing {{ showing_from }}&ndash;{{ showing_to }} of {{ result_count }} interview{{ result_count|pluralize }}{% else %}0 interviews{% endif %}
       </p>
     </div>
-    <a class="btn btn--primary" href="{% url 'tracker:candidate_add' %}">Add candidate</a>
+    {% if can_edit %}<a class="btn btn--primary" href="{% url 'tracker:candidate_add' %}">Add candidate</a>{% endif %}
   </div>
 
   {% for g in groups %}
@@ -108,6 +108,7 @@
               <span class="chip chip--{{ r.final_slug }}" title="Final status">Final: {{ r.final_status }}</span>
               {% if r.needs_update %}<span class="iv__flag">Needs update</span>{% endif %}
             </div>
+            {% if can_edit %}
             <button type="button" class="btn btn--small iv__toggle" data-iv-toggle hidden
                     aria-expanded="false" aria-controls="iv-form-{{ r.sr_no }}">Update</button>
 
@@ -142,6 +143,7 @@
                 <button type="button" class="btn btn--small" data-iv-cancel>Cancel</button>
               </div>
             </form>
+            {% endif %}
           </li>
         {% endfor %}
       </ul>

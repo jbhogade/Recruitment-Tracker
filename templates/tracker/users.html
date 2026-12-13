@@ -1,0 +1,119 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/forms.css' %}">
+<link rel="stylesheet" href="{% static 'css/users.css' %}">
+{% endblock %}
+
+{% block content %}
+
+<!-- ------------- Start Code for Messages ----------------- -->
+{% if notices_good %}
+  <div class="notice" role="status"><ul class="notice__list">{% for m in notices_good %}<li>{{ m }}</li>{% endfor %}</ul></div>
+{% endif %}
+{% if notices_bad %}
+  <div class="notice notice--error" role="alert"><ul class="notice__list">{% for m in notices_bad %}<li>{{ m }}</li>{% endfor %}</ul></div>
+{% endif %}
+{% if errors.form %}<p class="notice notice--error" role="alert">{{ errors.form }}</p>{% endif %}
+{% if error_count %}
+  <p class="notice notice--error" role="alert">Please correct {{ error_count }} field{{ error_count|pluralize }} marked below. Nothing was saved.</p>
+{% endif %}
+<!-- ------------- End of the code ------------------------------ -->
+
+
+<div class="u-grid">
+
+  <!-- ------------- Start Code for Add login ----------------- -->
+  <section class="panel" aria-labelledby="add-title">
+    <h2 id="add-title" class="panel__title">Add login</h2>
+    <form method="post" action="{% url 'tracker:users' %}" class="form" novalidate>
+      {% csrf_token %}
+
+      <div class="field{% if errors.username %} has-error{% endif %}">
+        <label for="u-username">Username <span class="req">required</span></label>
+        <input type="text" id="u-username" name="username" value="{{ values.username }}" maxlength="150" autocomplete="off"
+               {% if errors.username %}aria-invalid="true" aria-describedby="err_username"{% endif %}>
+        {% if errors.username %}<p class="field__error" id="err_username">{{ errors.username }}</p>{% else %}<p class="field__hint">Letters, digits, full stop, underscore or hyphen.</p>{% endif %}
+      </div>
+
+      <div class="field{% if errors.full_name %} has-error{% endif %}">
+        <label for="u-full-name">Full name <span class="req">required</span></label>
+        <input type="text" id="u-full-name" name="full_name" value="{{ values.full_name }}" maxlength="80" autocomplete="off"
+               {% if errors.full_name %}aria-invalid="true" aria-describedby="err_full_name"{% endif %}>
+        {% if errors.full_name %}<p class="field__error" id="err_full_name">{{ errors.full_name }}</p>{% else %}<p class="field__hint">Shown in the top bar. Up to 80 characters.</p>{% endif %}
+      </div>
+
+      <div class="field{% if errors.password1 %} has-error{% endif %}">
+        <label for="u-password1">Password <span class="req">required</span></label>
+        <input type="password" id="u-password1" name="password1" value="" maxlength="128" autocomplete="new-password"
+               {% if errors.password1 %}aria-invalid="true" aria-describedby="err_password1"{% endif %}>
+        {% if errors.password1 %}<p class="field__error" id="err_password1">{{ errors.password1 }}</p>{% else %}<p class="field__hint">At least 8 characters. They must choose a new password at first sign-in.</p>{% endif %}
+      </div>
+
+      <div class="field{% if errors.password2 %} has-error{% endif %}">
+        <label for="u-password2">Password again <span class="req">required</span></label>
+        <input type="password" id="u-password2" name="password2" value="" maxlength="128" autocomplete="new-password"
+               {% if errors.password2 %}aria-invalid="true" aria-describedby="err_password2"{% endif %}>
+        {% if errors.password2 %}<p class="field__error" id="err_password2">{{ errors.password2 }}</p>{% endif %}
+      </div>
+
+      <div class="field{% if errors.role %} has-error{% endif %}">
+        <label for="u-role">Role <span class="req">required</span></label>
+        <select id="u-role" name="role"{% if errors.role %} aria-invalid="true" aria-describedby="err_role"{% endif %}>
+          {% for value, label in role_options %}
+            <option value="{{ value }}"{% if value == values.role %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        {% if errors.role %}<p class="field__error" id="err_role">{{ errors.role }}</p>{% else %}<p class="field__hint">Admin can open Users and Settings. Operator (HR) does day-to-day work. Viewer Only / Auditor is read only.</p>{% endif %}
+      </div>
+
+      <div class="form__actions"><button type="submit" class="btn btn--primary">Save login</button></div>
+    </form>
+  </section>
+  <!-- ------------- End of the code ------------------------------ -->
+
+
+  <!-- ------------- Start Code for Logins list ----------------- -->
+  <section class="panel" aria-labelledby="list-title">
+    <div class="panel__head">
+      <h2 id="list-title" class="panel__title">Logins</h2>
+      <p class="muted">{{ accounts|length }} account{{ accounts|length|pluralize }}</p>
+    </div>
+    {% if accounts %}
+    <div class="table-wrap">
+      <table class="table u-table">
+        <thead>
+          <tr>
+            <th scope="col">Username</th>
+            <th scope="col">Full name</th>
+            <th scope="col">Role</th>
+            <th scope="col">Active</th>
+            <th scope="col">Last sign-in</th>
+            <th scope="col">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in accounts %}
+          <tr{% if row.is_self %} class="u-self"{% endif %}>
+            <th scope="row">{{ row.username }}{% if row.is_self %} <span class="chip">You</span>{% endif %}</th>
+            <td>{{ row.full_name }}</td>
+            <td>{{ row.role_label }}</td>
+            <td>{% if row.is_active %}<span class="chip chip--joined">Active</span>{% else %}<span class="chip chip--rejected">Off</span>{% endif %}</td>
+            <td>{{ row.last_login }}</td>
+            <td><a class="btn btn--small" href="{% url 'tracker:user_edit' row.username %}">Edit</a></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+      <p class="empty">No logins yet.</p>
+    {% endif %}
+    <p class="field__hint u-note">Only an Admin can open this page. Switching a login Off stops sign-in; accounts are not deleted. The last active Admin cannot be switched Off or demoted.</p>
+  </section>
+  <!-- ------------- End of the code ------------------------------ -->
+
+</div>
+
+{% endblock %}

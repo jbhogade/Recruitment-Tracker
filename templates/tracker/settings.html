@@ -58,7 +58,7 @@
 
       <div class="form__actions"><button type="submit" class="btn btn--primary">Save settings</button></div>
     </form>
-    <p class="field__hint s-note">There is no login yet, so everyone who can open the portal can change these settings.</p>
+    <p class="field__hint s-note">Only an Admin can change these settings. HR and Viewer accounts cannot open this page.</p>
   </section>
   <!-- ------------- End of the code ------------------------------ -->
 
@@ -67,19 +67,20 @@
   <section class="panel" aria-labelledby="data-title">
     <h2 id="data-title" class="panel__title">Saved data and backup</h2>
     <dl class="s-facts">
+      <div><dt>Storage</dt><dd>{{ data.storage }}{% if data.sql %} &middot; {{ data.server }} / {{ data.database }}{% endif %}</dd></div>
       <div><dt>Data folder</dt><dd><code>{{ data.folder }}</code></dd></div>
       <div><dt>Candidates</dt><dd>{{ data.candidates }}</dd></div>
       <div><dt>Documents</dt><dd>{{ data.documents }} file{{ data.documents|pluralize }} ({{ data.documents_size }})</dd></div>
       <div><dt>Names added with +</dt><dd>{{ data.choices }}</dd></div>
       <div><dt>Everything together</dt><dd>{{ data.total_size }} &middot; {{ data.free_space }} free on this disk</dd></div>
-      <div><dt>Daily safety copies</dt><dd>{{ data.backup_count }}{% if data.backup_names %} (newest: {{ data.backup_names.0 }}){% endif %}</dd></div>
+      {% if not data.sql %}<div><dt>Daily safety copies</dt><dd>{{ data.backup_count }}{% if data.backup_names %} (newest: {{ data.backup_names.0 }}){% endif %}</dd></div>{% endif %}
     </dl>
 
     <form method="post" action="{% url 'tracker:settings_backup' %}" class="form__actions">
       {% csrf_token %}
       <button type="submit" class="btn btn--primary">Download full backup (zip)</button>
     </form>
-    <p class="field__hint s-note">The zip contains all candidates, documents, settings and daily copies. It holds personal data: keep it somewhere safe. Daily safety copies are made automatically before the first change of each day; restore with <code>python tools/restore_backup.py</code>.</p>
+    <p class="field__hint s-note">The zip contains the documents, portal settings and a JSON export of the database tables. It holds personal data: keep it somewhere safe. SQL Server itself should also be backed up with a SQL Server backup job.</p>
   </section>
   <!-- ------------- End of the code ------------------------------ -->
 
@@ -95,6 +96,8 @@
         <div><dt>Time zone</dt><dd>{{ system.time_zone }} &middot; now {{ system.now }}</dd></div>
         <div><dt>Error pages</dt><dd>{% if system.debug %}<span class="s-flag">Technical (developer mode)</span> &ndash; for the HR team start with <code>set RT_DEBUG=0</code>{% else %}Friendly (RT_DEBUG=0){% endif %}</dd></div>
         <div><dt>Addresses accepted</dt><dd class="s-small">{{ system.allowed_hosts }}</dd></div>
+        <div><dt>Database</dt><dd class="s-small">{{ system.database }}</dd></div>
+        <div><dt>Login / roles</dt><dd>{{ system.login }}</dd></div>
       </dl>
       <dl class="s-facts">
         {% for label, value in system.limits %}<div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>{% endfor %}

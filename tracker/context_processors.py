@@ -33,3 +33,28 @@ def themes(request):
         "DEFAULT_THEME": current["default_theme"],
     }
 #-------------- End of the code ------------------------------
+
+
+#-------------- Start Code for Login / role flags for every page -----------------
+def access(request):
+    """Templates use these flags to show or hide buttons. With login off, everything is allowed."""
+    from django.conf import settings
+    if not getattr(settings, "AUTH_ENABLED", False):
+        return {"auth_enabled": False, "can_edit": True, "is_admin": True,
+                "user_role": "Admin", "user_role_label": "Admin",
+                "user_name": "", "display_name": ""}
+    from .access import can_edit, is_admin, role_label, role_of
+    from .profile import display_name
+    user = getattr(request, "user", None)
+    role = role_of(user)
+    signed_in = bool(user and user.is_authenticated)
+    return {
+        "auth_enabled": True,
+        "can_edit": can_edit(user),
+        "is_admin": is_admin(user),
+        "user_role": role,
+        "user_role_label": role_label(role),
+        "user_name": user.get_username() if signed_in else "",
+        "display_name": display_name(user) if signed_in else "",
+    }
+#-------------- End of the code ------------------------------

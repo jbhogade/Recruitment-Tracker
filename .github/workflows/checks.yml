@@ -1,0 +1,36 @@
+# ==========================================================================
+# File : .github/workflows/checks.yml
+# What : Runs the project self-check (tests/run_checks.py) automatically on
+#        every push and pull request, on the Python versions the portal supports.
+#        This catches broken rules / pages before an update is merged.
+# ==========================================================================
+
+name: Self-check
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  run-checks:
+    name: Python ${{ matrix.python-version }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11", "3.12"]
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+
+      - name: Install the packages
+        run: pip install -r requirements.txt
+
+      - name: Run the self-check
+        run: python tests/run_checks.py --quiet

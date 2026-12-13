@@ -17,7 +17,11 @@ if /I "%1"=="network" (
 )
 REM Optional (remove the word REM to use):
 REM set RT_DEBUG=0                       hides technical error pages (recommended for the HR team)
-REM set RT_DATA_DIR=D:\RecruitmentData   keeps candidates and documents outside the project folder
+REM set RT_DATA_DIR=D:\RecruitmentData   keeps documents and settings outside the project folder
+REM set RT_DB_SERVER=.\SQLEXPRESS        SQL Server address (else data\db_server.txt / localhost)
+REM set RT_DB_USER=sa                    SQL login (empty = this Windows account)
+REM set RT_DB_PASSWORD=change-me         password for RT_DB_USER (never saved)
+REM set RT_DB_ENGINE=none                JSON fallback, no database and no login (testing only)
 REM -------------- End of the code ------------------------------
 
 
@@ -40,14 +44,26 @@ if not exist "venv\Scripts\activate.bat" (
 call venv\Scripts\activate.bat
 pip install -r requirements.txt --quiet
 
+if /I "%RT_DB_ENGINE%"=="none" goto database_ready
+python manage.py migrate --check >nul 2>nul
+if errorlevel 1 (
+    echo.
+    echo The database is not ready. Run database\Setup-RecruitmentTracker-v1-0.bat once
+    echo (it creates the database, the tables and the first Admin login), then start this file again.
+    pause
+    exit /b 1
+)
+:database_ready
+
 echo.
 if "%RT_HOST%"=="0.0.0.0" (
     echo Portal is starting for the WHOLE OFFICE NETWORK on port %RT_PORT%.
     echo Other PCs open  http://THIS-PC-IP:%RT_PORT%   - this PC's address(es):
     ipconfig | findstr /C:"IPv4"
-    echo There is no login yet: everyone who can reach this PC can see all candidate data and documents.
+    echo Sign in with your HR account. Candidate data and documents are only shown to signed-in users.
 ) else (
     echo Portal is starting. Open  http://127.0.0.1:%RT_PORT%  in your browser.
+    echo Sign in with the account made by database\Setup-RecruitmentTracker-v1-0.bat.
 )
 echo Press CTRL+C in this window to stop it.
 echo.

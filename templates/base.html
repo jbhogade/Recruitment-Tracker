@@ -31,6 +31,9 @@
 
     <div class="app__body">
       {% include "partials/_topbar.html" %}
+      {% if auth_enabled and not can_edit and active_nav != 'profile' %}
+        <p class="readonly-note">Your role ({{ user_role_label }}) is read only. You can open every page, but you cannot add or change data.</p>
+      {% endif %}
       <main id="main" class="content">
         {% block content %}{% endblock %}
       </main>

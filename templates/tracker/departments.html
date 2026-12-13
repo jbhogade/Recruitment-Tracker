@@ -69,6 +69,7 @@
       <h2 id="title-{{ panel.kind }}" class="panel__title">{{ panel.plural }} <span class="muted">({% if panel.shown != panel.count %}showing {{ panel.shown }} of {% endif %}{{ panel.count }})</span></h2>
     </div>
 
+    {% if can_edit %}
     <form method="post" action="{% url 'tracker:master_add' panel.kind %}" class="masters-add">
       {% csrf_token %}
       <label for="add-{{ panel.kind }}" class="visually-hidden">New {{ panel.label|lower }}</label>
@@ -76,6 +77,7 @@
              placeholder="New {{ panel.label|lower }} name">
       <button type="submit" class="btn btn--primary">Add {{ panel.label|lower }}</button>
     </form>
+    {% endif %}
     <!-- Search box (shown only when JavaScript works): hides the names that do not contain the typed text -->
     <div class="masters-search" data-master-search-box hidden>
       <label for="search-{{ panel.kind }}" class="visually-hidden">Search {{ panel.plural|lower }}</label>
@@ -106,8 +108,10 @@
               <td class="num">{{ r.joined }}</td>
               <td class="muted">{% if r.related %}{{ r.related }}{% else %}&ndash;{% endif %}</td>
               <td class="col-actions">
+                {% if can_edit %}
                 <button type="button" class="btn btn--small" data-master-toggle hidden
                         aria-expanded="false" aria-controls="manage-{{ panel.kind }}-{{ forloop.counter }}">Manage</button>
+                {% endif %}
               </td>
             </tr>
             <tr class="masters-manage" id="manage-{{ panel.kind }}-{{ forloop.counter }}" data-master-manage data-master-row>
@@ -147,6 +151,7 @@
                     {% endif %}
                   </form>
 
+                  {% if is_admin %}
                   <form method="post" action="{% url 'tracker:master_delete' panel.kind %}"
                         data-confirm="Delete &quot;{{ r.name }}&quot; from the list?">
                     {% csrf_token %}
@@ -157,6 +162,7 @@
                     </div>
                     <p class="field__hint">{% if r.can_delete %}Not used by any candidate.{% else %}In use by {{ r.candidates }} candidate{{ r.candidates|pluralize }}: merge it instead.{% endif %}</p>
                   </form>
+                  {% endif %}
 
                 </div>
                 {% endif %}

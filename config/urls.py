@@ -16,5 +16,5 @@ urlpatterns = [
 # With RT_DEBUG=0 the development server no longer serves the CSS / JS files by itself, so serve them here.
 # (Fine for a small internal portal. A real web server would do this when the portal is installed for good.)
 if not settings.DEBUG:
-    urlpatterns += [re_path(r"^static/(?P<path>.*)$", serve, {"document_root": settings.BASE_DIR / "static"})]
+    urlpatterns += [re_path(r"^static/(?P<path>.*)$", serve, {"document_root": str(settings.BASE_DIR / "static")})]
 #-------------- End of the code ------------------------------

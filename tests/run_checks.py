@@ -27,6 +27,10 @@ PROJECT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT))
 os.environ["DJANGO_SETTINGS_MODULE"] = "config.settings"
 os.environ.pop("RT_DATA_DIR", None)
+# The normal checks stay independent of SQL Server and of the login (they use the JSON fallback).
+# The database and login checks run in a separate process with a temporary SQLite database below.
+os.environ["RT_DB_ENGINE"] = "none"
+os.environ["RT_AUTH"] = "0"
 
 import django
 
@@ -638,11 +642,62 @@ def check_conventions():
 #-------------- End of the code ------------------------------
 
 
+#-------------- Start Code for Section: security headers and damaged temporary files -----------------
+def check_security():
+    fresh()
+    response = get("/")
+    ok(response["X-Content-Type-Options"] == "nosniff", "every page is sent with X-Content-Type-Options: nosniff")
+    ok(response["X-Frame-Options"] == "DENY", "every page is sent with X-Frame-Options: DENY (no clickjacking)")
+    ok(response["Referrer-Policy"] == "same-origin", "every page is sent with Referrer-Policy: same-origin")
+    ok(len(settings.SECRET_KEY) >= 50 and "dev-only" not in settings.SECRET_KEY,
+       "SECRET_KEY is long and random (RT_SECRET_KEY or a saved random key)")
+    ok(settings.CSRF_COOKIE_HTTPONLY is True, "the CSRF cookie is HttpOnly")
+
+    # A damaged one-time message file must not crash the page.
+    notice = TEMP / "notices" / ("a" * 32 + ".json")
+    notice.parent.mkdir(parents=True, exist_ok=True)
+    notice.write_text("not json", encoding="utf-8")
+    ok(get("/candidates/?n=" + "a" * 32).status_code == 200, "a damaged notice file does not stop the Candidates page")
+
+    # A damaged staged-import file must show the friendly 'expired' message, not crash.
+    staged = TEMP / "import_staging" / ("b" * 32 + ".json")
+    staged.parent.mkdir(parents=True, exist_ok=True)
+    staged.write_text("not json", encoding="utf-8")
+    ok(post("/candidates/import/confirm/", {"token": "b" * 32}).status_code == 200,
+       "a damaged staged import shows the friendly message instead of crashing")
+#-------------- End of the code ------------------------------
+
+
+#-------------- Start Code for Section: SQL database and login / roles -----------------
+def run_database_script(mode, auth):
+    """Run tests/db_checks.py in a separate process with a temporary SQLite database."""
+    base = Path(tempfile.mkdtemp(prefix=f"rt_{mode}_"))
+    env = {**os.environ, "RT_DB_ENGINE": "sqlite", "RT_DB_PATH": str(base / "checks.sqlite3"),
+           "RT_DATA_DIR": str(base / "data"), "RT_AUTH": auth}
+    result = subprocess.run([sys.executable, str(PROJECT / "tests" / "db_checks.py"), mode],
+                            env=env, capture_output=True, text=True)
+    detail = ""
+    if result.returncode != 0:
+        text = (result.stdout + "\n" + result.stderr).strip()
+        detail = "\n" + text[-1600:]
+    ok(result.returncode == 0, f"database checks ({mode}) run without failures" + detail)
+
+
+def check_database():
+    run_database_script("data", "0")
+
+
+def check_auth():
+    run_database_script("auth", "1")
+#-------------- End of the code ------------------------------
+
+
 #-------------- Start Code for Run all sections -----------------
 SECTIONS = [("pages", check_pages), ("candidates", check_candidates), ("list", check_list), ("files", check_files),
             ("unicode", check_unicode), ("documents", check_documents), ("masters", check_masters),
             ("interviews", check_interviews), ("reports", check_reports), ("settings", check_settings), ("dashboard", check_dashboard), ("tools", check_tools),
-            ("safety", check_safety), ("conventions", check_conventions)]
+            ("security", check_security), ("safety", check_safety), ("conventions", check_conventions),
+            ("database", check_database), ("auth", check_auth)]
 
 
 def main():

@@ -27,14 +27,17 @@ def _size(bytes_):
 
 def data_overview():
     """Numbers about the saved data (for the Settings page)."""
-    candidates = len(data_store.get_candidates())               # first: this also creates the demo data on a new install
+    candidates = len(data_store.get_candidates())
     folder = settings.DATA_DIR
     files = [p for p in folder.rglob("*") if p.is_file()] if folder.exists() else []
-    document_items = documents._read_all()                     # the document list (documents.json)
+    document_items = documents._read_all()
     free = shutil.disk_usage(folder if folder.exists() else folder.parent).free
     copies = backups.list_backups("candidates")
     return {
         "folder": str(folder),
+        "storage": "SQL Server" if getattr(settings, "USE_SQL_STORAGE", False) else "JSON files (offline fallback)",
+        "database": getattr(settings, "DB_NAME", ""),
+        "server": getattr(settings, "DB_SERVER", ""),
         "candidates": candidates,
         "documents": len(document_items),
         "documents_size": _size(sum(item["size"] for item in document_items)),
@@ -43,6 +46,7 @@ def data_overview():
         "free_space": _size(free),
         "backup_names": copies[:7],
         "backup_count": len(copies),
+        "sql": getattr(settings, "USE_SQL_STORAGE", False),
     }
 #-------------- End of the code ------------------------------
 
@@ -66,6 +70,9 @@ def system_overview():
         "now": datetime.now().strftime("%d %b %Y, %H:%M"),
         "debug": settings.DEBUG,
         "allowed_hosts": ", ".join(settings.ALLOWED_HOSTS),
+        "database": (f"{settings.DB_ENGINE_NAME}: {settings.DB_SERVER} / {settings.DB_NAME}"
+                     if getattr(settings, "USE_SQL_STORAGE", False) else "not connected (JSON fallback)"),
+        "login": "on" if getattr(settings, "AUTH_ENABLED", False) else "off (self-check)",
         "limits": [
             ("Biggest document", f"{settings.MAX_DOCUMENT_MB} MB"),
             ("Documents in one upload", settings.MAX_FILES_PER_UPLOAD),

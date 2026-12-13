@@ -42,7 +42,12 @@ def take(token):
     path = _folder() / f"{token}.json"
     if not path.exists():
         return [], []
-    data = json.loads(path.read_text(encoding="utf-8"))
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):                   # a damaged temporary file must never stop the page
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
     path.unlink(missing_ok=True)
     return data.get("good", []), data.get("bad", [])
 #-------------- End of the code ------------------------------

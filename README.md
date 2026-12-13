@@ -2,7 +2,7 @@
 
 A Django web portal for the HR team to record and track recruitment: candidates, interviews, statuses and expected CTC.
 
-**Current phase: web pages only. There is no database yet.** The first run creates fake (dummy) candidates; everything you add or import afterwards is kept in the file `data/candidates.json` (temporary storage for testing). SQL Server will be connected in a later phase.
+**Current version: SQL Server storage and login.** Candidates, dropdown choices and the document list are kept in the SQL Server database `RecruitmentTracker-v1-0`; document files stay in `data/documents/`. The team signs in with an Admin, Operator (HR) or Viewer Only / Auditor account (stored as Admin / HR / Viewer). The old JSON storage (`data/candidates.json`) is still used only as an offline fallback for the self-check (`RT_DB_ENGINE=none`).
 
 ## 1. Prerequisites
 
@@ -11,17 +11,21 @@ A Django web portal for the HR team to record and track recruitment: candidates,
 | Python | 3.10 or newer (3.12 recommended). Download from python.org and tick **"Add python.exe to PATH"** during install. |
 | pip | Comes with Python. |
 | Web browser | Any modern Chrome / Edge / Firefox. |
+| SQL Server | SQL Server 2019 or newer (Express is enough). Install with Windows authentication or a SQL login. |
+| ODBC driver | **ODBC Driver 18 for SQL Server** on the PC that runs the portal (from Microsoft). |
 | Code editor (optional) | VS Code with the "Python" and "Django" extensions. |
 
 Check Python is ready: open Command Prompt and run `python --version`.
 
 Browsers: current Chrome, Edge, Firefox or Safari. Very old browsers (before 2023) show plain colours instead of tinted ones but everything works.
 
-Python packages (installed by `run_server.bat`, or by `pip install -r requirements.txt`): Django, openpyxl (.xlsx), xlrd (read .xls), xlwt (write .xls).
+Python packages (installed by `run_server.bat`, or by `pip install -r requirements.txt`): Django, openpyxl (.xlsx), xlrd (read .xls), xlwt (write .xls), mssql-django and pyodbc (SQL Server).
 
 ## 2. Setup and run (Windows)
 
-**Easy way:** double-click `run_server.bat` (only this PC can open it: <http://127.0.0.1:8000>) or `run_server_network.bat` (other office PCs can open it on port 8012; it shows this PC's IP address). Python is checked and the packages are installed automatically.
+**First time (SQL Server):** double-click `database\Setup-RecruitmentTracker-v1-0.bat`. It installs the packages, finds the SQL Server, creates the database, makes the tables and creates the first **Admin** login. It prints the Admin password once when `RT_ADMIN_PASSWORD` was not set: write it down.
+
+**Every day:** double-click `run_server.bat` (only this PC can open it: <http://127.0.0.1:8000>) or `run_server_network.bat` (other office PCs can open it on port 8012; it shows this PC's IP address). Python is checked and the packages are installed automatically. Sign in with your account.
 
 **Manual way** (Command Prompt, inside the project folder):
 
@@ -35,6 +39,16 @@ python manage.py runserver
 
 Stop the server with `CTRL+C`.
 
+**Database setup by hand** (when the `.bat` cannot be used):
+
+```
+python tools/create_database.py
+python manage.py migrate
+python manage.py initdb
+```
+
+`create_database.py` tries `localhost`, `.\SQLEXPRESS` and `(local)` and remembers the working server in `data/db_server.txt` (the password is never saved). Use `set RT_DB_SERVER=...` before the command to give another address. Add a team member on the **Users** page (Admin only), or with `python manage.py add_user priya --role HR` (Admin / HR / Viewer).
+
 **Open on other HR PCs in the office network (optional):**
 1. Start with `python manage.py runserver 0.0.0.0:8000` (or another port, e.g. `8012`).
 2. Others open `http://<this-PC-IP>:8000`. Windows Firewall may ask for permission; allow Python / the port.
@@ -46,6 +60,7 @@ Stop the server with `CTRL+C`.
 ```
 Recruitment_Tracker_v1-0/
 |-- .gitignore, .gitattributes  GitHub safety: keep data/ and secrets out of the repository, Windows endings for .bat
+|-- .github/workflows/checks.yml  GitHub Actions: runs the self-check on every push / pull request
 |-- manage.py                  Django command tool (run server, checks)
 |-- run_server.bat             One-click start for Windows (this PC only); "run_server.bat network" = office network
 |-- run_server_network.bat     One-click start for the office network (port 8012)
@@ -53,52 +68,72 @@ Recruitment_Tracker_v1-0/
 |-- README.md                  This file
 |-- CLAUDE.md                  Project guide: what it is, stack, decisions, status, rules (updated after every change)
 |-- CHANGELOG.md               Every add / change / fix / removal with date and time
+|-- database/                  SQL Server setup
+|   |-- Setup-RecruitmentTracker-v1-0.bat  One-time database / tables / Admin setup
+|   |-- RecruitmentTracker-v1-0.sql        Same database creation for a DBA (ssms / sqlcmd)
 |-- config/                    Project-wide settings
-|   |-- settings.py            Main configuration (database block is empty on purpose; RT_ environment settings)
+|   |-- settings.py            Main configuration (SQL Server connection, login, RT_ environment settings)
 |   |-- urls.py                Top-level address list
 |   |-- wsgi.py, asgi.py       Entry points for a real web server (not used yet)
 |-- tracker/                   The Recruitment Tracker app
 |   |-- views.py               One function per page / download / button action
-|   |-- urls.py                Page addresses
+|   |-- urls.py                Page addresses (including login / logout)
+|   |-- models.py              SQL Server tables: Candidate, Sequence, OptionValue, Document, UserProfile
+|   |-- migrations/            The migration that creates those tables
+|   |-- data_store_sql.py      SQL Server storage (same functions as the JSON fallback)
+|   |-- data_store.py          Chooses SQL Server or the JSON fallback (data/candidates.json)
+|   |-- access.py              Admin / Operator (HR) / Viewer Only / Auditor permissions (stored as Admin / HR / Viewer)
+|   |-- auth_views.py          Sign-in, sign-out and change-password pages
+|   |-- recovery.py           Recreates one Admin when no active Admin is left (random temporary password)
+|   |-- signals.py             Gives every new login a role row
 |   |-- services.py            Dashboard calculations; Candidates page search, filters, sorting, paging
 |   |-- candidate_rules.py     Field rules + accepted column names (Add / Edit form and Import use the same rules)
-|   |-- data_store.py          Temporary storage (data/candidates.json, options.json); replaced by SQL Server later
-|   |-- backups.py             Automatic daily safety copies of the data files
+|   |-- backups.py             Automatic daily safety copies of the JSON files (fallback)
 |   |-- dummy_data.py          FAKE candidate records used to create the first demo data
-|   |-- documents.py           Candidate documents: allowed file types, checks, storage
+|   |-- documents.py           Candidate documents: allowed file types, checks, storage (list in SQL Server)
 |   |-- file_io.py             Reads / writes CSV, XLSX and XLS files
 |   |-- import_export.py       Export, Template and Import checking logic
 |   |-- interviews.py          Interviews page: ranges, filters, agenda and calendar
 |   |-- masters.py             Master Lists page data (six lists, tabs, sort, show)
 |   |-- reports.py             Reports page: periods, filters, key numbers, funnel, grouped table, export rows
+|   |-- users.py               Users page: list / add / edit logins (Admin only)
+|   |-- profile.py             Own Profile: Full Name and optional password change
 |   |-- notices.py             One-time messages shown after a redirect
 |   |-- app_settings.py        The settings of the Settings page (portal name, team name, default theme, rows per page)
 |   |-- system_info.py         Read-only facts shown on the Settings page
-|   |-- middleware.py          Friendly help page when the data file is damaged
-|   |-- context_processors.py  Theme list shared by all pages
+|   |-- middleware.py          Login required; friendly data-file and database error pages
+|   |-- context_processors.py  Theme list and role flags shared by all pages
+|   |-- management/commands/   initdb (first Admin), ensure_admin (manual Admin recovery) and add_user (team accounts)
 |-- templates/                 HTML pages
 |   |-- base.html              Common page frame (menu + top bar)
 |   |-- 404.html, 500.html, 403_csrf.html   Friendly "not found", "something went wrong", "form expired" pages
 |   |-- partials/              _sidebar, _topbar, _option_field (dropdown with + button), _document_rows / _document_row (file upload rows)
 |   |-- tracker/               dashboard, candidates, candidate_form (Add and Edit), candidate_detail, candidate_delete,
-|                              candidates_import, interviews, departments (Master Lists), reports, settings, data_error
+|                              candidates_import, interviews, departments (Master Lists), reports, settings, data_error,
+|                              login (sign-in page), password_change (old address, redirects to Profile), db_error (SQL Server not reachable),
+|                              users (Admin logins list and add), user_form (edit one login), profile (own Full Name and password)
 |-- static/
 |   |-- css/                   themes.css (colours), base.css (shared), and one file per page type:
-|   |                          dashboard, candidates, forms, detail, interviews, masters, reports, settings
+|   |                          dashboard, candidates, forms, detail, interviews, masters, reports, settings, login, users, profile
 |   |-- js/                    theme.js (theme switcher), candidates.js (filters, menus, Actions menu), option_adder.js (+ button, Referred By),
 |                              documents.js (document rows), interviews.js (Update form), masters.js (Manage rows, search), reports.js (custom dates, print), settings.js (reset theme)
 |-- data/                      Created automatically. BACK UP THIS FOLDER (tools/backup_data.py)
-|   |-- candidates.json, options.json, app_settings.json   saved candidates, the choices added with +, the Settings page values
-|   |-- documents.json, documents/<Sr. No.>/   document list and the uploaded files
-|   |-- backups/               automatic daily safety copies (14 days)
+|   |-- candidates.json, options.json, app_settings.json   JSON fallback data and the Settings page values
+|   |-- documents.json, documents/<Sr. No.>/   document list (fallback) and the uploaded files
+|   |-- db_server.txt          SQL Server address found by tools/create_database.py
+|   |-- secret_key.txt         The portal's own random signing key (not a password)
+|   |-- admin_recovery.txt     Temporary Admin password, created only by the recovery; deleted after the change and never put in a backup
+|   |-- backups/               daily safety copies (JSON fallback) and database exports made by backup_data.py
 |   |-- import_staging/, notices/          temporary files
 |-- tests/
 |   |-- run_checks.py          Self-check of the whole portal (see "Checking the portal" below)
+|   |-- db_checks.py           Self-check of the SQL storage and the login roles (temporary SQLite)
 |-- tools/
     |-- changelog_add.py       Adds a timestamped line to CHANGELOG.md
+    |-- create_database.py     Creates the SQL Server database and remembers its address
     |-- reset_demo_data.py     Deletes saved data and restores fresh demo data
-    |-- backup_data.py         One zip file with all candidates and documents
-    |-- restore_backup.py      Restores candidates.json from a daily safety copy
+    |-- backup_data.py         One zip file with all candidates, documents and a database export
+    |-- restore_backup.py      Restores candidates from a JSON export or a daily safety copy
 ```
 
 ## 4. Themes
@@ -184,7 +219,7 @@ Each candidate can have **many documents**: CV / Resume, 10th Certificate, 12th 
 - Files are checked by their **content**, not only the name: a program renamed to `.pdf`, SVG files, Word files with macros (`.docm`) and Excel files renamed to `.doc` are refused.
 - Where they are saved: `data/documents/<Sr. No.>/` (random file names; the original name is kept for download) and the list in `data/documents.json`. **Back up the whole `data` folder.**
 - Import and Export do not include documents (only candidate data).
-- **Privacy:** documents contain personal data. There is no login yet, so anyone who can open the portal can open the documents. Limit who can reach the PC / port (Windows Firewall) until login is built in the database phase.
+- **Privacy:** documents contain personal data. Only signed-in accounts can open them; use a Viewer account for people who may look but not change. Still restrict the PC / port with Windows Firewall to the office network.
 
 Import rules:
 - Row 1 must contain the column headings. Required columns: Candidate Name, Department, Position, Fresher / Experienced, Contact No., Date of Interview, Expected CTC. Other columns are optional. Heading spelling is flexible ("Mobile", "Dept", "Designation", "Remarks" also work). Unknown columns are ignored.
@@ -196,9 +231,11 @@ Import rules:
 - Limits: 5 MB and 2000 rows per file (change `MAX_UPLOAD_MB` / `MAX_IMPORT_ROWS` in `config/settings.py`).
 - Text starting with `=`, `+`, `-` or `@` is written to export files with a leading apostrophe so Excel cannot run it as a formula; Import removes the apostrophe again.
 
-### Where saved data lives (until SQL Server)
+### Where saved data lives
 
-`data/candidates.json` is created on first use. To start again with fresh demo data (interview dates recalculated from today), run `python tools/reset_demo_data.py`. This deletes everything added or imported during testing, including the choices added with the + button and all uploaded documents. The file is protected against two people saving at the same moment on one running server, but it is meant for testing, not for heavy multi-user use.
+Candidates, dropdown choices and the document list are rows in the SQL Server database `RecruitmentTracker-v1-0` (tables `tracker_candidate`, `tracker_optionvalue`, `tracker_document`, `tracker_sequence`, `tracker_userprofile`). Uploaded files stay in `data/documents/<Sr. No.>/`. The portal keeps the file layout, so a document can still be opened without the database; the database holds its title, type and link.
+
+`data/candidates.json` is used only with `RT_DB_ENGINE=none` (offline fallback and self-check). To start again with fresh demo data, run `python tools/reset_demo_data.py` (it clears the tables when SQL Server is configured). This deletes everything added or imported during testing, including the choices added with the + button and all uploaded documents.
 
 ### Edit and delete a candidate
 
@@ -247,10 +284,12 @@ How the numbers are counted: *Interviewed* = Interview Status Completed. *Select
 ## 5d. Backups, safety and settings
 
 **Backups (please read)**
-- **Automatic daily copy:** before the first change of each day the portal copies `candidates.json`, `options.json` and `documents.json` to `data/backups/` (for example `candidates_2026-10-29.json`). The newest 14 copies are kept. A copy shows the data as it was at the **start** of that day, so a wrong delete, import or merge can be undone the same day.
-- **Restore:** stop the portal, run `python tools/restore_backup.py`, choose a copy by number. The replaced file is kept as `candidates.json.damaged`. Start the portal again.
-- **Full backup:** `python tools/backup_data.py` writes one zip (candidates, choices, document list and **all uploaded documents**) into a `Backups` folder next to the project (or into the folder you give: `python tools/backup_data.py D:\Safe`). Copy it to another disk or PC regularly. The daily copies do not include the document files.
-- **Damaged data file:** if `candidates.json` is damaged or empty, every page shows a help page with these steps. The file is never overwritten.
+- **SQL Server:** take a normal SQL Server backup of `RecruitmentTracker-v1-0` (SQL Server Management Studio > Databases > Tasks > Back Up, or a scheduled SQL Server job). The portal cannot replace that: the database is the main copy of the candidates.
+- **Full backup from the portal:** **Settings > Download full backup (zip)** (or `python tools/backup_data.py`) writes one zip with **all uploaded documents**, the portal settings and a JSON export of the database tables (`data/backups/candidates_export_<date>_<time>.json`). Copy it to another disk or PC regularly.
+- **Restore with SQL Server:** stop the portal, restore the database in SQL Server Management Studio. Or run `python tools/restore_backup.py` and choose a `candidates_export_*.json`; it replaces the candidate rows from that export (the document rows are cleared, the files on disk stay). Start the portal again.
+- **Automatic daily copies (JSON fallback only):** with `RT_DB_ENGINE=none`, before the first change of each day the portal copies `candidates.json`, `options.json` and `documents.json` to `data/backups/` (newest 14 kept). `python tools/restore_backup.py` restores `candidates.json` from one of them and keeps the replaced file as `candidates.json.damaged`.
+- **Damaged SQL Server / database down:** every page shows a help page with the setup steps instead of a technical error; nothing is saved while the database is unreachable. A damaged JSON fallback file is never overwritten.
+- **Browser safety headers:** every page tells the browser not to guess file types (`X-Content-Type-Options: nosniff`), not to show the portal inside another website (`X-Frame-Options: DENY`) and not to pass the portal's address to other websites (`Referrer-Policy: same-origin`). The CSRF cookie is `HttpOnly`. These work over plain office HTTP and need no certificate. A damaged one-time message or staged import file is ignored instead of stopping the page.
 
 **Settings you can change without editing code** (Command Prompt, before starting the server; `run_server.bat` has the same lines ready to enable):
 
@@ -258,8 +297,15 @@ How the numbers are counted: *Interviewed* = Interview Status Completed. *Select
 |---|---|---|
 | `RT_DEBUG=0` | `set RT_DEBUG=0` | Hides technical error pages and shows friendly ones. Recommended for the HR team. Default: on (for the developer). |
 | `RT_DATA_DIR` | `set RT_DATA_DIR=D:\RecruitmentData` | Keeps candidates, documents and backups outside the project folder. Use the same value for `tools/backup_data.py` and `tools/restore_backup.py`. |
-| `RT_SECRET_KEY` | `set RT_SECRET_KEY=long-random-text` | Replaces the built-in development key. |
+| `RT_SECRET_KEY` | `set RT_SECRET_KEY=long-random-text` | Uses your own signing key. If it is not set, one long random key is created and kept in `data/secret_key.txt` (different on every install). |
 | `RT_ALLOWED_HOSTS` | `set RT_ALLOWED_HOSTS=hr-portal` | Extra host names that may open the portal (own IP addresses are detected automatically). |
+| `RT_DB_ENGINE` | `set RT_DB_ENGINE=sqlserver` | `sqlserver` (default), `sqlite` (self-check) or `none` (JSON fallback, no login). |
+| `RT_DB_SERVER` | `set RT_DB_SERVER=.\SQLEXPRESS` | SQL Server address. If not set, the value saved by `tools/create_database.py` is used, else `localhost`. |
+| `RT_DB_NAME` | `set RT_DB_NAME=RecruitmentTracker-v1-0` | Database name. |
+| `RT_DB_USER` | `set RT_DB_USER=sa` | SQL login. Empty = the Windows account of the PC (Trusted_Connection). |
+| `RT_DB_PASSWORD` | `set RT_DB_PASSWORD=...` | Password for `RT_DB_USER`; never saved in a file. |
+| `RT_DB_DRIVER` | `set RT_DB_DRIVER=ODBC Driver 18 for SQL Server` | ODBC driver name. |
+| `RT_AUTH` | `set RT_AUTH=0` | Turns login off (only for the offline JSON self-check; login is on by default with a database). |
 
 Limits (file size, rows per import, documents per candidate) are in `config/settings.py`; the portal name, team name, default theme and standard rows per page are on the Settings page.
 
@@ -271,16 +317,20 @@ Menu: **Settings**. Three parts:
 
 1. **Portal** (the only part you can change here): **Portal name** (menu, browser tab), **Team or company name** (under the portal name and at the top of printed reports), **Default theme** (used on every PC where nobody has picked a theme yet; people who picked one keep their own; the button "Use the default theme in this browser" forgets your own pick), **Rows per page on the Candidates list** (the standard number; the list keeps its own choice too). Wrong values are explained and nothing is saved until all are correct.
 2. **Saved data and backup:** where the data folder is, how many candidates, documents (and their size), names added with +, free disk space and the daily safety copies. **Download full backup (zip)** gives one file with everything (candidates, documents, settings, daily copies). It holds personal data, so keep it safe.
-3. **System** (read-only): portal version, Python / Django / Excel library versions, time zone and time, whether technical error pages are on (start with `set RT_DEBUG=0` for the HR team), the addresses the portal accepts and the limits (document size, import size ...), which are changed in `config/settings.py`.
+3. **System** (read-only): portal version, Python / Django / Excel library versions, time zone and time, whether technical error pages are on (start with `set RT_DEBUG=0` for the HR team), the addresses the portal accepts, the database and login state and the limits (document size, import size ...), which are changed in `config/settings.py`.
 
-There is no login yet, so everyone who can open the portal can change the settings and download a backup. The settings are kept in `data/app_settings.json`.
+Only an **Admin** can open Settings and download a backup; HR and Viewer accounts cannot. The settings themselves are kept in `data/app_settings.json` (they are not candidate data).
 
 ## 5g. Checking the portal (self-check)
 
-Run `python tests/run_checks.py` in the project folder (with the virtual environment active, as `run_server.bat` does). It tries every important feature on a **temporary copy** of the data (your real candidates are never touched) and prints PASS / FAIL for each check: pages, add / edit / delete, import / export / template in all three file types, documents, Marathi / Hindi text, master lists, interviews, reports (numbers compared with an independent count), settings, backups, damaged-file protection and error pages. At the end it shows `N checks, N passed, 0 FAILED`.
+Run `python tests/run_checks.py` in the project folder (with the virtual environment active, as `run_server.bat` does). It tries every important feature on a **temporary copy** of the data (your real candidates are never touched) and prints PASS / FAIL for each check: pages, add / edit / delete, import / export / template in all three file types, documents, Marathi / Hindi text, master lists, interviews, reports (numbers compared with an independent count), settings, backups, damaged-file protection and error pages. At the end it shows `N checks, N passed, 0 FAILED` (253 checks at the time of writing).
+
+The normal checks use the JSON fallback, so they need **no SQL Server**. Two further checks start `tests/db_checks.py` in a separate process with a **temporary SQLite database**: the whole SQL storage (candidate pages' data functions, Sr. No. never reused, options, documents, export / import / reset) and the login roles (anonymous redirect, wrong password, Viewer read-only, HR edits but no Settings / Users / delete, Admin everything including the Users page, sign out, Admin recovery, forced password change and the `ensure_admin` command). This proves the database and login code without a SQL Server on the test PC.
 Options: `--quiet` (only failures and the summary), or a word to run one section, for example `python tests/run_checks.py reports`.
 It also guards the rules from your first message: every code file must have matching `Start Code for ...` / `End of the code` comment blocks, batch files must keep Windows line endings, all five themes must stay readable, and README / CLAUDE.md must mention every module, tool and page. The tools `backup_data.py`, `restore_backup.py` and `reset_demo_data.py` are tested too.
 Run it after every update and before the HR team starts using a new version.
+
+The same command also runs automatically on GitHub (`.github/workflows/checks.yml`) for every push and Pull Request on Python 3.10, 3.11 and 3.12, so a broken rule or page is caught before an update is merged.
 
 ## 5h. GitHub (keeping the code in a repository)
 
@@ -316,6 +366,39 @@ Then on GitHub press **Compare & pull request**, read **Files changed**, press *
 
 If GitHub reports a **conflict**, someone changed the same lines on GitHub: open the PR, press **Resolve conflicts**, keep the right lines, then merge.
 
+## 5i. Login, roles and the SQL Server database
+
+**First setup:** run `database\Setup-RecruitmentTracker-v1-0.bat` once on the PC that will run the portal. It installs `mssql-django` / `pyodbc`, finds the SQL Server (tries `localhost`, `.\SQLEXPRESS`, `(local)`), creates the database `RecruitmentTracker-v1-0`, makes the tables and creates the first Admin login. Set `RT_ADMIN_USER` / `RT_ADMIN_PASSWORD` before running it to choose the name and password; otherwise a random password is printed once. The first sign-in asks for Full Name and a new password. Add `RT_SEED_DEMO=1` to also add the 34 demo candidates (not wanted for the real team).
+
+**Accounts and roles** (a person signs in at `/login/`; every page needs a sign-in):
+
+| Shown as | Stored as | Can do |
+|---|---|---|
+| **Admin** | `Admin` | Everything: all pages, add / edit / import, documents, master lists, **delete**, **Settings**, **Users**, full backup. |
+| **Operator (HR)** | `HR` | Day-to-day work: add / edit / import candidates, quick status, interviews, documents, master lists. Cannot delete candidates or open Settings / Users. |
+| **Viewer Only / Auditor** | `Viewer` | Read only: can open every page and document, but every change is refused and the buttons are hidden / a read-only note is shown. Reports export / print stay allowed. |
+
+**Users page** (menu **Users**, Admin only): list every login (username, Full Name, role, Active / Off, last sign-in), add a login, and edit Full Name / role / Active / password. Full Name is required. A new or reset password must be changed at the next sign-in. The last active Admin cannot be switched Off or demoted; you cannot switch your own account Off. Accounts are not deleted from the page (Off is enough). The command `python manage.py add_user priya --role HR` still works if you prefer the command line.
+
+The top bar shows your **Full Name** (click it for **Profile** at `/profile/`) and your role. On Profile you can change your Full Name and your own password. Role is not changed there. `/password-change/` redirects to Profile. For a forgotten **Admin** password, use `python manage.py ensure_admin --force`. Sign out with the **Sign out** button (a form post, so another website cannot sign people out).
+
+**Admin recovery (no hidden accounts):** if every active Admin account is deleted from SQL Server, opening the sign-in page recreates **one** Admin with a random temporary password. The password is written to `data/admin_recovery.txt` (mode 600 / owner-only where the operating system supports it), never stored in the code, and the account must choose a new password after signing in. The same can be done by hand:
+
+```
+python manage.py ensure_admin
+python manage.py ensure_admin --force --password "a strong new password"
+```
+
+The command does nothing while an active Admin exists, unless `--force` is given. The temporary file is deleted after the password change and is left out of every backup zip. There are no fixed-password or hidden default accounts.
+
+**Database connection** is made from environment variables (password never saved): see the `RT_DB_*` rows in section 5d. Windows account (`RT_DB_USER` empty, the default) or a SQL login (`RT_DB_USER` + `RT_DB_PASSWORD`). The working server is remembered in `data/db_server.txt`; `RT_DB_SERVER` overrides it.
+
+**If SQL Server is not reachable** every page shows a help page (`db_error.html`) with the steps: service running, database created, tables migrated, account allowed. No data is changed while the database is down. `python manage.py check` and `python manage.py migrate` show technical details for the developer.
+
+**Login is on automatically when a database is configured.** `RT_AUTH=0` turns it off, but that also lets anyone who can reach the PC read personal documents: use it only for the offline self-check, never on the office network.
+
+**Safety:** the database holds personal data. Keep the SQL Server backups running, use a private network / Windows Firewall, give each HR person their own account (do not share the Admin login), and switch Off an account that leaves (Users page).
+
 ## 6. Build plan (one page at a time)
 
 | Step | Page | Status |
@@ -327,8 +410,9 @@ If GitHub reports a **conflict**, someone changed the same lines on GitHub: open
 | 5 | Interviews (Agenda + Calendar, quick Update) | Confirmed |
 | 6 | Master Lists (departments, positions, education, sources, interviewers, referring employees) | Complete |
 | 7 | Reports (periods, filters, funnel, chart, sortable grouped table, export, print) | Complete |
-| 8 | Settings (portal name, team name, default theme, rows per page; data overview and backup; system facts) | Built, waiting for confirmation |
-| 9 | Database phase: SQL Server connection | Later |
+| 8 | Settings (portal name, team name, default theme, rows per page; data overview and backup; system facts) | Complete (confirmed) |
+| 9 | SQL Server storage, login and user roles (Admin / HR / Viewer), setup file | Code complete (run it once on the office SQL Server to confirm) |
+| 10 | Users (Admin-only list / add / edit logins; roles shown as Admin, Operator (HR), Viewer Only / Auditor) | Code complete |
 
 After you confirm a page, its link in the left menu is switched on (`templates/partials/_sidebar.html`) and we start the next page.
 
@@ -353,7 +437,11 @@ Quick guide for common edits:
 | Change Interviews ranges, rows per page or what counts as 'needs update' | `RANGES`, `PAGE_SIZE`, `_matches()` in `tracker/interviews.py` |
 | Manage one more dropdown list on the Master Lists page | `OPTION_FIELDS` in `tracker/candidate_rules.py`, then `MASTER_LISTS` and `TABS` in `tracker/masters.py` |
 | Change the standard values of the Settings page | `DEFAULTS` in `tracker/app_settings.py` |
-| Add a check for a new feature | a new `check_...` function in `tests/run_checks.py` and one line in `SECTIONS` |
+| Add a check for a new feature | a new `check_...` function in `tests/run_checks.py` and one line in `SECTIONS` (database / login checks go in `tests/db_checks.py`) |
+| Change the database connection | the `Database (SQL Server)` block and `RT_DB_*` variables in `config/settings.py` |
+| Add / change a role rule | `tracker/access.py` and the `@require_roles(...)` line above the view in `tracker/views.py` |
+| Change the SQL Server tables | `tracker/models.py`, then `python manage.py makemigrations tracker` and `python manage.py migrate` |
+| Add a team login | `python manage.py add_user <name> --role HR` (or Admin / Viewer) |
 | Add a grouping or a column to the Reports table | `GROUPS` / `METRIC_HEADINGS` / `metrics()` in `tracker/reports.py` and the table in `templates/tracker/reports.html` |
 | Change the Actions menu items or the quick status choices | `#row-menu` in `templates/tracker/candidates.html`, `STATUS_FIELDS` in `tracker/candidate_rules.py` |
 | Change a field rule (phone, dates, CTC, allowed values) | `tracker/candidate_rules.py` (Add form and Import both follow it) |
@@ -369,12 +457,16 @@ Quick guide for common edits:
 | Add a Candidates filter | `FILTER_FIELDS` in `tracker/services.py` (dropdown appears automatically) |
 | Change rows per page | `PAGE_SIZE` in `tracker/services.py` |
 
-## 8. Moving to SQL Server later
+## 8. SQL Server notes for the developer
 
-The `DATABASES` block in `config/settings.py` is empty on purpose. In the database phase we will:
-1. Install an SQL Server ODBC driver on the server PC and the packages `mssql-django` and `pyodbc` (check version compatibility with Django at that time).
-2. Create models for the candidate fields above and replace the functions in `tracker/data_store.py` (`get_candidates`, `add_candidates`, `existing_keys`) with database queries. The dictionary keys stay the same, so pages, Import and Export keep working. `data/candidates.json` can be imported into SQL Server first (or exported with the Export button).
-3. Add login / user roles (HR user, HR manager) if required.
+- **One place chooses the storage:** `config/settings.py` -> `RT_DB_ENGINE` (`sqlserver` default, `sqlite` self-check, `none` JSON fallback). `USE_SQL_STORAGE` and `AUTH_ENABLED` follow it.
+- **Same functions, two stores:** `tracker/data_store.py` (JSON fallback) and `tracker/data_store_sql.py` (ORM). When a database is configured, `data_store.py` forwards every function to `data_store_sql.py`, so pages, Import / Export and the tools do not know which store is used. Keep the dictionary keys identical when changing one of them.
+- **Tables:** `tracker/models.py` (Candidate, Sequence, OptionValue, Document, UserProfile). Change a model, then `python manage.py makemigrations tracker` and `python manage.py migrate`. The `Sequence` row is locked with `select_for_update` so two people saving at the same moment cannot get the same Sr. No.; numbers are never reused.
+- **Documents:** the file stays in `data/documents/<Sr. No.>/`; `tracker/documents.py` writes the list to the `tracker_document` table when a database is used (JSON `documents.json` otherwise).
+- **Roles:** `tracker/access.py` (`role_of`, `can_edit`, `is_admin`, `require_roles`). Views that change data carry a decorator; templates use `can_edit` / `is_admin` from `tracker/context_processors.py`.
+- **First Admin / team accounts:** `python manage.py initdb` and `python manage.py add_user`; both are safe to run again (the Admin command does not reset an existing password).
+- **Bringing old JSON data in:** `data_store.export_snapshot()` / `import_snapshot()` keep Sr. No. values; `python tools/restore_backup.py` uses them. An earlier `data/candidates.json` can be imported the same way (export first, then run `python tools/restore_backup.py` after placing it in `data/backups/candidates_export_*.json`).
+- **No database on the test PC:** run the self-check; it uses SQLite through the same ORM code. The real SQL Server test stays on the office PC.
 
 ## 9. Keeping the changelog
 

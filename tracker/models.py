@@ -1,0 +1,130 @@
+# ==========================================================================
+# File : tracker/models.py
+# What : SQL Server tables for the Recruitment Tracker (Django ORM).
+#        Candidate        - one row per candidate (same keys the pages use)
+#        Sequence         - next free Sr. No. (only ever grows, numbers are never reused)
+#        OptionValue      - dropdown choices added with (+) / Master Lists
+#        Document         - one row per candidate document (the file stays on disk)
+#        UserProfile      - role of a login account (Admin / HR / Viewer)
+# ==========================================================================
+
+#-------------- Start Code for Imports -----------------
+from django.conf import settings
+from django.db import models
+from django.utils import timezone
+#-------------- End of the code ------------------------------
+
+
+#-------------- Start Code for Sr. No. sequence -----------------
+class Sequence(models.Model):
+    """A named counter. "candidate" holds the highest Sr. No. given so far.
+    Deleting a candidate does not lower it, so a number is never reused."""
+
+    name = models.CharField(max_length=40, primary_key=True)
+    value = models.IntegerField(default=0)
+
+    class Meta:
+        verbose_name = "Sequence"
+        verbose_name_plural = "Sequences"
+
+    def __str__(self):
+        return f"{self.name}: {self.value}"
+#-------------- End of the code ------------------------------
+
+
+#-------------- Start Code for Candidate table -----------------
+class Candidate(models.Model):
+    """One candidate. Field lengths match tracker/candidate_rules.py."""
+
+    sr_no = models.IntegerField(unique=True, db_index=True)
+    name = models.CharField(max_length=100)
+    education = models.CharField(max_length=60, blank=True, default="")
+    department = models.CharField(max_length=50)
+    position = models.CharField(max_length=80)
+    experience = models.CharField(max_length=20)
+    contact = models.CharField(max_length=20)
+    interview_date = models.DateField()
+    interview_status = models.CharField(max_length=20, default="Scheduled")
+    interviewer = models.CharField(max_length=60, default="Not assigned")
+    source = models.CharField(max_length=60, default="Not specified")
+    referred_by = models.CharField(max_length=80, blank=True, default="")
+    remark = models.CharField(max_length=300, blank=True, default="")
+    final_status = models.CharField(max_length=20, default="Pending")
+    expected_ctc = models.FloatField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["sr_no"]
+        indexes = [models.Index(fields=["contact", "interview_date"])]
+
+    def __str__(self):
+        return f"#{self.sr_no} {self.name}"
+#-------------- End of the code ------------------------------
+
+
+#-------------- Start Code for Dropdown choices table -----------------
+class OptionValue(models.Model):
+    """One extra dropdown value (Education, Department, Position, Source, Interviewer, Referred by).
+    The values used by saved candidates are read from the Candidate table itself."""
+
+    field = models.CharField(max_length=20)
+    value = models.CharField(max_length=80)
+
+    class Meta:
+        unique_together = [("field", "value")]
+        ordering = ["field", "value"]
+
+    def __str__(self):
+        return f"{self.field}: {self.value}"
+#-------------- End of the code ------------------------------
+
+
+#-------------- Start Code for Candidate documents table -----------------
+class Document(models.Model):
+    """Metadata of one candidate document. The file itself stays in data/documents/<Sr. No.>/."""
+
+    id = models.CharField(max_length=16, primary_key=True)
+    candidate = models.ForeignKey(Candidate, to_field="sr_no", db_column="sr_no",
+                                  on_delete=models.CASCADE, related_name="documents")
+    doc_type = models.CharField(max_length=40)
+    title = models.CharField(max_length=80)
+    original_name = models.CharField(max_length=150)
+    stored_name = models.CharField(max_length=150)
+    ext = models.CharField(max_length=10)
+    size = models.BigIntegerField()
+    uploaded_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["uploaded_at"]
+
+    def __str__(self):
+        return f"{self.doc_type}: {self.title}"
+#-------------- End of the code ------------------------------
+
+
+#-------------- Start Code for Login roles -----------------
+class UserProfile(models.Model):
+    """Role of one login account. Admin = everything, HR = day-to-day work, Viewer = read only."""
+
+    ROLE_ADMIN = "Admin"
+    ROLE_HR = "HR"
+    ROLE_VIEWER = "Viewer"
+    ROLE_CHOICES = [
+        (ROLE_ADMIN, "Admin - everything, including settings and delete"),
+        (ROLE_HR, "HR - add, edit, import and update candidates"),
+        (ROLE_VIEWER, "Viewer - read only"),
+    ]
+
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="profile")
+    role = models.CharField(max_length=20, choices=ROLE_CHOICES, default=ROLE_VIEWER)
+    full_name = models.CharField(max_length=80, blank=True, default="")
+    must_change_password = models.BooleanField(default=False)
+
+    class Meta:
+        verbose_name = "User role"
+        verbose_name_plural = "User roles"
+
+    def __str__(self):
+        return f"{self.user.get_username()}: {self.role}"
+#-------------- End of the code ------------------------------

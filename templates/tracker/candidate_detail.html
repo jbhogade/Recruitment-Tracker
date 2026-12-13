@@ -24,8 +24,8 @@
   <div class="panel__head">
     <h2 id="details-title" class="panel__title">Candidate details</h2>
     <div class="detail-actions">
-      <a class="btn btn--small btn--primary" href="{% url 'tracker:candidate_edit' person.sr_no %}">Edit candidate</a>
-      <a class="btn btn--small btn--danger" href="{% url 'tracker:candidate_delete' person.sr_no %}">Delete candidate</a>
+      {% if can_edit %}<a class="btn btn--small btn--primary" href="{% url 'tracker:candidate_edit' person.sr_no %}">Edit candidate</a>{% endif %}
+      {% if is_admin %}<a class="btn btn--small btn--danger" href="{% url 'tracker:candidate_delete' person.sr_no %}">Delete candidate</a>{% endif %}
       <a class="panel__link" href="{% url 'tracker:candidates' %}">Back to all candidates</a>
     </div>
   </div>
@@ -65,11 +65,13 @@
               <td class="docs-table__actions">
                 {% if d.can_view %}<a class="btn btn--small" href="{% url 'tracker:document_file' person.sr_no d.id %}" target="_blank" rel="noopener">View</a>{% endif %}
                 <a class="btn btn--small" href="{% url 'tracker:document_file' person.sr_no d.id %}?download=1">Download</a>
+                {% if can_edit %}
                 <form method="post" action="{% url 'tracker:document_delete' person.sr_no d.id %}" class="inline-form"
                       data-confirm="Delete &quot;{{ d.title }}&quot;? This cannot be undone.">
                   {% csrf_token %}
                   <button type="submit" class="btn btn--small btn--danger">Delete</button>
                 </form>
+                {% endif %}
               </td>
             </tr>
           {% endfor %}
@@ -84,6 +86,7 @@
 
 
 <!-- ------------- Start Code for Add documents form ----------------- -->
+{% if can_edit %}
 <section class="panel" aria-labelledby="add-docs-title">
   <h2 id="add-docs-title" class="panel__title">Add documents</h2>
   <form method="post" enctype="multipart/form-data" action="{% url 'tracker:document_upload' person.sr_no %}" class="form">
@@ -94,6 +97,7 @@
     </div>
   </form>
 </section>
+{% endif %}
 <!-- ------------- End of the code ------------------------------ -->
 
 {% endblock %}
