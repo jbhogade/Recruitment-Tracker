@@ -55,6 +55,7 @@ urlpatterns = [
     path("settings/", views.settings_page, name="settings"),
     path("settings/save/", views.settings_save, name="settings_save"),
     path("settings/backup/", views.settings_backup, name="settings_backup"),
+    path("settings/sql-backup/", views.settings_sql_backup, name="settings_sql_backup"),
     # Users (Admin only): list, add, edit
     path("users/", views.users_page, name="users"),
     path("users/<str:username>/edit/", views.user_edit, name="user_edit"),

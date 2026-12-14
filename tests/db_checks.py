@@ -12,6 +12,7 @@ import os
 import sys
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 
 PROJECT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT))
@@ -34,7 +35,7 @@ from django.db import connections
 settings.DATA_DIR = Path(os.environ["RT_DATA_DIR"])
 settings.DATA_DIR.mkdir(parents=True, exist_ok=True)
 
-from tracker import data_store as ds, documents                      # noqa: E402
+from tracker import data_store as ds, documents, sql_backup          # noqa: E402
 from tracker.candidate_rules import clean_candidate                  # noqa: E402
 
 RESULTS = {"pass": 0, "fail": 0}
@@ -228,6 +229,33 @@ def check_auth():
 
     check(admin_client.get("/settings/", **host).status_code == 200, "the Admin can open Settings")
     check(admin_client.get("/candidates/35/delete/", **host).status_code == 200, "the Admin can open the delete page")
+
+    # ---- SQL Server backup (Admin only; no SQL Server in this self-check) ----
+    check(hr_client.post("/settings/sql-backup/", **host).status_code == 403,
+          "Operator (HR) cannot create a SQL Server backup")
+    check(viewer_client.post("/settings/sql-backup/", **host).status_code == 403,
+          "Viewer cannot create a SQL Server backup")
+    check(admin_client.get("/settings/sql-backup/", **host).status_code == 405,
+          "the SQL Server backup button only accepts a form post")
+    check("Not available: the portal is not using SQL Server." in admin_client.get("/settings/", **host).content.decode(),
+          "the SQL backup option is hidden while the portal does not use SQL Server")
+    not_sql = admin_client.post("/settings/sql-backup/", **host)
+    not_sql_text = admin_client.get(not_sql["Location"], **host).content.decode()
+    check(not_sql.status_code == 302 and "only available when the portal uses SQL Server" in not_sql_text,
+          "an Admin gets a clear message when SQL Server is not in use")
+    with patch("tracker.sql_backup.run_backup",
+               return_value={"path": r"D:\X\RT-v1-SQL-DB-BACKUP\Recruitment-Tracker-V1-0-14122026-090507.bak",
+                             "size": 2048, "compressed": True}):
+        made = admin_client.post("/settings/sql-backup/", **host)
+    made_text = admin_client.get(made["Location"], **host).content.decode()
+    check(made.status_code == 302 and "SQL Server backup saved (compressed, 2.0 KB)" in made_text
+          and "Recruitment-Tracker-V1-0-14122026-090507.bak" in made_text,
+          "a successful backup reports the saved path and size")
+    with patch("tracker.sql_backup.run_backup", side_effect=sql_backup.BackupError("SQL Server could not create the backup. Check the folder.")):
+        failed = admin_client.post("/settings/sql-backup/", **host)
+    failed_text = admin_client.get(failed["Location"], **host).content.decode()
+    check(failed.status_code == 302 and "SQL Server could not create the backup" in failed_text,
+          "a failed backup shows the problem instead of a crash")
 
     check("Operator (HR)" in hr_client.get("/", **host).content.decode(), "HR is shown as Operator (HR)")
     check("Viewer Only / Auditor" in viewer_client.get("/", **host).content.decode(), "Viewer is shown as Viewer Only / Auditor")

@@ -5,6 +5,21 @@
 //        browser remembered, so the default theme from the settings is used.
 // ==========================================================================
 
+//-------------- Start Code for SQL Server backup info message -----------------
+(function () {
+  "use strict";
+
+  var form = document.querySelector("[data-sql-backup]");
+  if (!form) { return; }
+
+  form.addEventListener("submit", function () {
+    var status = form.querySelector(".s-sql-backup__status");
+    if (status) { status.hidden = false; }     // the form still posts without JavaScript
+  });
+})();
+//-------------- End of the code ------------------------------
+
+
 //-------------- Start Code for Reset theme button -----------------
 (function () {
   "use strict";

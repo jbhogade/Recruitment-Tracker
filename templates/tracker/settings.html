@@ -12,6 +12,9 @@
 {% if notices_good %}
   <div class="notice" role="status"><ul class="notice__list">{% for m in notices_good %}<li>{{ m }}</li>{% endfor %}</ul></div>
 {% endif %}
+{% if notices_bad %}
+  <div class="notice notice--error" role="alert"><ul class="notice__list">{% for m in notices_bad %}<li>{{ m }}</li>{% endfor %}</ul></div>
+{% endif %}
 {% if error_count %}
   <p class="notice notice--error" role="alert">Please correct {{ error_count }} field{{ error_count|pluralize }} marked below. Nothing was saved.</p>
 {% endif %}
@@ -98,6 +101,21 @@
         <div><dt>Addresses accepted</dt><dd class="s-small">{{ system.allowed_hosts }}</dd></div>
         <div><dt>Database</dt><dd class="s-small">{{ system.database }}</dd></div>
         <div><dt>Login / roles</dt><dd>{{ system.login }}</dd></div>
+        <div>
+          <dt>SQL Server backup</dt>
+          <dd>
+            {% if data.sql_backup_available %}
+              <form method="post" action="{% url 'tracker:settings_sql_backup' %}" class="s-sql-backup" data-sql-backup>
+                {% csrf_token %}
+                <button type="submit" class="btn btn--small">Create SQL Server backup (.bak)</button>
+                <span class="s-sql-backup__status" role="status" hidden>Creating a compressed SQL Server backup...</span>
+              </form>
+              <p class="field__hint">Saved on the server PC in <code>{{ data.sql_backup_folder }}</code> as <code>Recruitment-Tracker-V1-0-DDMMYYYY-HHMMSS.bak</code>. The folder must be writable by the SQL Server service account.</p>
+            {% else %}
+              <span class="s-small">Not available: the portal is not using SQL Server.</span>
+            {% endif %}
+          </dd>
+        </div>
       </dl>
       <dl class="s-facts">
         {% for label, value in system.limits %}<div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>{% endfor %}

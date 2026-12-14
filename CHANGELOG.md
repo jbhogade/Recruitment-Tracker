@@ -15,6 +15,9 @@ python tools/changelog_add.py Added "Candidates page created"
 |---|---|
 
 <!-- NEW ENTRIES GO BELOW THIS LINE (newest first) -->
+- **2026-12-14 12:07** | **Changed** | Self-check is now 258 checks (auth section 69)
+- **2026-12-14 12:07** | **Fixed** | Settings page now shows problem messages (not only success messages), so a failed SQL Server backup explains the reason
+- **2026-12-14 12:07** | **Added** | Settings: Admin-only 'Create SQL Server backup (.bak)' writes a compressed backup to RT-v1-SQL-DB-BACKUP/ (SQL Server does the backup; hidden when not using SQL Server)
 - **2026-12-13 07:43** | **Added** | Full Name on Users and own Profile at /profile/; top bar shows Full Name (link); blank name or forced password change goes to Profile; /password-change/ redirects there; auth self-check now 62 checks
 - **2026-12-13 05:40** | **Added** | Users page (Admin only): list, add and edit logins at /users/; roles shown as Admin, Operator (HR) and Viewer Only / Auditor; last Admin cannot be demoted or switched Off
 - **2026-12-09 15:28** | **Changed** | README and CLAUDE.md document Admin recovery, forced password change and the ensure_admin command

@@ -17,7 +17,7 @@ from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
-from . import app_settings, backups, data_store, documents, import_export, interviews as interview_schedule, masters, notices, profile as own_profile, reports as report_logic, system_info, users as user_accounts
+from . import app_settings, backups, data_store, documents, import_export, interviews as interview_schedule, masters, notices, profile as own_profile, reports as report_logic, sql_backup, system_info, users as user_accounts
 from .access import require_roles
 from .candidate_rules import (OPTION_FIELDS, REFERRAL_SOURCE, STATUS_FIELDS, clean_candidate, clean_interview_update,
                               clean_status_value)
@@ -653,6 +653,24 @@ def settings_backup(request):
     handle.seek(0)
     name = f"RecruitmentTracker_data_{datetime.now():%Y-%m-%d_%H-%M-%S}.zip"
     return FileResponse(handle, as_attachment=True, filename=name, content_type="application/zip")
+
+
+@require_POST
+@require_roles("Admin")
+def settings_sql_backup(request):
+    """Create one compressed SQL Server .bak on the server PC (Admin only)."""
+    if not settings.AUTH_ENABLED:
+        return redirect("tracker:dashboard")
+    try:
+        result = sql_backup.run_backup()
+    except sql_backup.BackupError as problem:
+        token = notices.stash(bad=[str(problem)])
+    else:
+        label = "compressed" if result["compressed"] else "uncompressed"
+        token = notices.stash(good=[
+            f"SQL Server backup saved ({label}, {documents.human_size(result['size'])}): {result['path']}"
+        ])
+    return redirect(f"{reverse('tracker:settings')}?n={token}")
 #-------------- End of the code ------------------------------
 
 
