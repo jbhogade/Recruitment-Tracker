@@ -10,8 +10,9 @@ data/
 Backups/
 *.damaged
 
-# ---- Backup zips and downloads ----
+# ---- Backup zips, downloads and SQL Server .bak files (personal data!) ----
 *.zip
+RT-v1-SQL-DB-BACKUP/
 
 # ---- Python / virtual environment ----
 venv/

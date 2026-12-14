@@ -22,6 +22,10 @@
 .s-small { font-size: 13px; font-weight: 400 !important; color: var(--text-dim); }
 .s-flag { color: var(--s-pending); }
 .s-facts code, .s-note code { font-size: 13px; }
+.s-facts .field__hint { font-weight: 400; }
+.s-sql-backup { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 6px; }
+.s-sql-backup__status { font-size: 13px; font-weight: 400; color: var(--text-dim); }
+.s-sql-backup__status[hidden] { display: none; }
 /*-------------- End of the code ------------------------------*/
 
 

@@ -3,7 +3,7 @@
 Project guide for Claude (and any developer). Read this first.
 **Keep this file up to date after EVERY update** (see "Rules for working on this project" at the bottom).
 
-**Last updated:** 2026-12-13 (after: Full Name + own Profile at /profile/; Users requires Full Name)
+**Last updated:** 2026-12-14 (after: Admin-only SQL Server .bak backup button on Settings)
 
 ---
 
@@ -45,6 +45,7 @@ A **local web portal for the company HR team** to record and track recruitment: 
 | 9 | SQL Server storage, login / Admin-HR-Viewer roles, setup file, DB/auth self-check, Admin recovery with forced password change | **Code complete 2026-12-09 (needs one run on the office SQL Server)** |
 | 10 | Users: Admin-only list / add / edit logins (`/users/`); UI labels Admin, Operator (HR), Viewer Only / Auditor | **Code complete 2026-12-13** |
 | 11 | Full Name on Users; own Profile (`/profile/`) for name + password; top bar shows Full Name | **Code complete 2026-12-13** |
+| 12 | Settings: Admin-only button to create a compressed SQL Server `.bak` in `RT-v1-SQL-DB-BACKUP/` at the project root | **Code complete 2026-12-14** |
 
 Sidebar menu: Dashboard, Candidates, Interviews, Master Lists (URL /departments/), Reports, Users (Admin only) and Settings are all live.
 
@@ -165,7 +166,8 @@ Sidebar menu: Dashboard, Candidates, Interviews, Master Lists (URL /departments/
 - Editable (saved in `data/app_settings.json`, daily safety copy like the other files, a missing / damaged / wrong file = standard values): **portal name** (menu, tab title, print heading; default "Recruitment Tracker"), **team name** (default "HR Team"), **default theme** (written into the `<html data-theme>` of every page; a theme the person chose in the browser (`localStorage rt_theme`) still wins; a button forgets that choice), **standard rows per page** (15 / 25 / 50 / 100, used by the Candidates list; `?per_page=` still overrides; export is never limited). Names max 40 characters; nothing is saved while any value is wrong; context processor `themes()` gives every template `APP_NAME`, `TEAM_NAME`, `APP_INITIALS`, `DEFAULT_THEME`.
 - Read-only: data overview (data folder, counts, document size, free disk space, daily copies) and system facts (`PORTAL_VERSION` in `config/settings.py`, Python / Django / openpyxl / xlrd / xlwt versions, time zone, debug mode warning, allowed hosts, limits). Limits stay in `config/settings.py` (restart needed); data folder / debug / secret key are RT_ environment settings.
 - **Full backup download** (`POST /settings/backup/`, zip via `backups.write_backup_zip`, temporary files skipped). Only an Admin can open Settings. With SQL Server it adds a JSON export of the database tables (documents files are in the zip too); it contains personal data (see known limits).
-- Not built (not asked): editing the status lists, limits or users on the page; a restore button (restoring stays a tool: `tools/restore_backup.py`).
+- **SQL Server `.bak`** (`POST /settings/sql-backup/`, `tracker/sql_backup.py`): Admin only. Runs `BACKUP DATABASE ... TO DISK` with `COMPRESSION, CHECKSUM, STATS = 10` (no `INIT`, so an existing file is never overwritten; retried without `COMPRESSION` if the edition refuses it). Saved to `<project>/RT-v1-SQL-DB-BACKUP/Recruitment-Tracker-V1-0-<DDMMYYYY>-<HHMMSS>.bak`; SQL Server writes the file, so its service account needs write access. Hidden when the portal is not on SQL Server. `RT-v1-SQL-DB-BACKUP/` is in `.gitignore`.
+- Not built (not asked): editing the status lists, limits or users on the page; a restore button (restoring stays a tool: `tools/restore_backup.py`); choosing the `.bak` folder, downloading the `.bak` in the browser, scheduled backups or deleting old `.bak` files.
 
 **SQL Server storage, login and roles (Step 9, built 2026-12-09)**
 - **Switch by environment** (`config/settings.py`): `RT_DB_ENGINE` = `sqlserver` (default) / `sqlite` (self-check) / `none` (JSON fallback). `RT_DB_SERVER` (empty = read `data/db_server.txt`, else localhost), `RT_DB_NAME` (default `RecruitmentTracker-v1-0`), `RT_DB_USER` (empty = Windows Trusted_Connection), `RT_DB_PASSWORD` (never saved), `RT_DB_DRIVER` (ODBC Driver 18), `RT_DB_TRUST_CERT`, `RT_DB_CONNECT_TIMEOUT`. `DATABASES` keeps the AMS `conn_string` style. `USE_SQL_STORAGE` and `AUTH_ENABLED` follow the engine; `RT_AUTH=0` disables login for the JSON self-check.
@@ -182,8 +184,8 @@ Sidebar menu: Dashboard, Candidates, Interviews, Master Lists (URL /departments/
 - **Not built:** deleting logins from the page, audit trail, moving documents to the agreed candidate-name / timestamp folders (see the separate decision below).
 
 **Self-check script** (`tests/run_checks.py`, user-visible: README "Checking the portal")
-- Runs the whole portal on a temporary data folder with Django's test client (no extra packages): 253 checks in sections pages, candidates, list, files, unicode, documents, masters, interviews, reports, settings, dashboard, tools, security, safety, conventions, database, auth. `python tests/run_checks.py [--quiet] [section words]`. It was added after a reset of the working environment lost all earlier ad-hoc test scripts.
-- The normal checks force `RT_DB_ENGINE=none` / `RT_AUTH=0` so they stay independent of SQL Server. `check_database` and `check_auth` start `tests/db_checks.py` in a separate process with a temporary SQLite database (`RT_DB_ENGINE=sqlite`), so the whole ORM storage and the role checks run without a real SQL Server (27 + 62 checks, including Users, Profile, Admin recovery and forced password change).
+- Runs the whole portal on a temporary data folder with Django's test client (no extra packages): 258 checks in sections pages, candidates, list, files, unicode, documents, masters, interviews, reports, settings, dashboard, tools, security, safety, conventions, database, auth. `python tests/run_checks.py [--quiet] [section words]`. It was added after a reset of the working environment lost all earlier ad-hoc test scripts.
+- The normal checks force `RT_DB_ENGINE=none` / `RT_AUTH=0` so they stay independent of SQL Server. `check_database` and `check_auth` start `tests/db_checks.py` in a separate process with a temporary SQLite database (`RT_DB_ENGINE=sqlite`), so the whole ORM storage and the role checks run without a real SQL Server (27 + 69 checks, including Users, Profile, Admin recovery and forced password change).
 - **When you add a feature, add a `check_...` function and list it in `SECTIONS`** (keep the comment-block convention). A check should compare with an independent calculation where possible, and it must be able to fail (try breaking the code once to see it fail).
 
 **Second recheck (2026-11-28): what was found and fixed**
@@ -208,7 +210,7 @@ Sidebar menu: Dashboard, Candidates, Interviews, Master Lists (URL /departments/
 - **Credentials:** the user once pasted GitHub access tokens into the chat so Claude could push. Rules: use a token only for the task asked, through a temporary credential helper (never in a remote URL, in `.git/config`, in a file of the project, in the memory notes, or in a commit); delete the temporary files afterwards; remind the user to **revoke tokens that were shown in a chat** (GitHub > Settings > Developer settings > Personal access tokens). Never ask for tokens; the safe default is to give the user the commands (README section 5h).
 - Updates go to the repository as a branch + Pull Request and are merged only when the user asked for it; no force-push, no deleting files that are not part of the project.
 - **State (2026-12-04):** the repository `jbhogade/Recruitment-Tracker` is **public** (recommend the user makes it private: GitHub > Settings > General > Danger Zone > Change visibility). First upload (2 commits "Add files via upload", 2026-10-25 / 27) was an early version. **Pull Request #1** (branch `update-2026-11-29`, merge commit `cc9975b`) brought it to v1.0: 79 files; `data/` (34 built-in demo candidates, no real people; checked) and `__pycache__` are no longer tracked but **remain in the history of the two earlier commits**. Removing them from history would need a history rewrite + force-push: do it only if the user asks. Files that belong to the user and are not part of the program (`Recruitment_Tracker.docx`, `Recruitment_Tracker_Updated - Copy.xlsx`) were left untouched.
-- A fine-grained token that can only read cannot push (HTTP 403); a classic token with the `repo` scope worked. A fresh anonymous clone of `main` passes the whole self-check (253 checks after Step 9). Every push / Pull Request is also checked automatically by GitHub Actions (`.github/workflows/checks.yml`).
+- A fine-grained token that can only read cannot push (HTTP 403); a classic token with the `repo` scope worked. A fresh anonymous clone of `main` passes the whole self-check (258 checks after Step 12). Every push / Pull Request is also checked automatically by GitHub Actions (`.github/workflows/checks.yml`).
 
 **Network**
 - `ALLOWED_HOSTS` is detected automatically at start-up (localhost, PC name, all IPv4 addresses of the PC) so the portal opens on any PC without editing; extra names via the `RT_ALLOWED_HOSTS` environment variable. `"*"` is only for quick tests with dummy data.
@@ -254,6 +256,7 @@ Recruitment_Tracker_v1-0/
 |   |-- notices.py          one-time messages after redirects
 |   |-- app_settings.py     Settings page values (data/app_settings.json): portal name, team name, default theme, rows per page
 |   |-- system_info.py      read-only data / system facts for the Settings page
+|   |-- sql_backup.py       SQL Server .bak backup (Admin button on Settings)
 |   |-- interviews.py       Interviews page: ranges, filters, agenda, calendar
 |   |-- masters.py          Master Lists page data (six lists, tabs, sort, show, protected names)
 |   |-- reports.py          Reports page: periods, filters, key numbers, funnel, grouped table, export rows
@@ -303,7 +306,7 @@ python manage.py runserver 0.0.0.0:8012
 ```
 (or double-click `database\Setup-RecruitmentTracker-v1-0.bat` once, then `run_server.bat`). Open `http://<this-PC-IP>:8012` and sign in.
 With no SQL Server on the test PC, run everything with `set RT_DB_ENGINE=sqlite` and a temporary `RT_DB_PATH`, or use the offline fallback `set RT_DB_ENGINE=none`.
-Checks: `python tests/run_checks.py` (253 checks; includes `tests/db_checks.py` on a temporary SQLite for SQL storage and login roles), `python manage.py check`, `python -m pyflakes tracker config tools tests`. Reset test data with `python tools/reset_demo_data.py`.
+Checks: `python tests/run_checks.py` (258 checks; includes `tests/db_checks.py` on a temporary SQLite for SQL storage and login roles), `python manage.py check`, `python -m pyflakes tracker config tools tests`. Reset test data with `python tools/reset_demo_data.py`.
 
 ## 8. Rules for working on this project
 

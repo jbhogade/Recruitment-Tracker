@@ -14,7 +14,7 @@ from importlib import metadata
 import django
 from django.conf import settings
 
-from . import backups, data_store, documents
+from . import backups, data_store, documents, sql_backup
 from .candidate_rules import OPTION_FIELDS
 #-------------- End of the code ------------------------------
 
@@ -47,6 +47,8 @@ def data_overview():
         "backup_names": copies[:7],
         "backup_count": len(copies),
         "sql": getattr(settings, "USE_SQL_STORAGE", False),
+        "sql_backup_available": sql_backup.is_available(),
+        "sql_backup_folder": str(sql_backup.backup_folder()),
     }
 #-------------- End of the code ------------------------------
 
