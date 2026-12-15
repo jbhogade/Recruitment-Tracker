@@ -48,7 +48,7 @@ def check(condition, message):
 
 def raw_person(**changes):
     values = {"name": "Checked Person", "contact": "9811100001", "experience": "Fresher",
-              "department": "IT", "position": "Developer", "interview_date": "2026-12-10",
+              "department": "IT", "office": "", "position": "Developer", "interview_date": "2026-12-10",
               "expected_ctc": "2.5", "interview_status": "", "final_status": "", "education": "",
               "interviewer": "", "source": "", "referred_by": "", "remark": ""}
     values.update(changes)
@@ -72,21 +72,26 @@ def check_storage():
     people = ds.get_candidates()
     check(added == 34 and len(people) == 34 and [p["sr_no"] for p in people] == list(range(1, 35)),
           "demo data: 34 rows with Sr. No. 1-34")
+    check({"Solapur", "Pune", "Mumbai HO", "Virar"} <= set(ds.option_lists()["office"]),
+          "the four starting offices are offered")
+    check(all(p["office"] for p in people), "demo data: every candidate carries an office")
 
     clean, errors = person()
     saved = ds.add_candidate(clean)
     check(not errors and saved["sr_no"] == 35 and saved["month_year"] == "Dec 2026",
           "add candidate: next Sr. No. and Month & Year")
     check(saved["interview_status"] == "Scheduled" and saved["interviewer"] == "Not assigned"
-          and saved["source"] == "Not specified", "add candidate: blanks get the same defaults as the JSON store")
+          and saved["source"] == "Not specified" and saved["office"] == "",
+          "add candidate: blanks get the same defaults as the JSON store")
 
     key = (ds.contact_digits(clean["contact"]), clean["interview_date"])
     check(ds.existing_keys().get(key) == 35, "duplicate key (contact + date) is available to the Add form")
 
     before = ds.record_version(35)
-    changed = ds.update_candidate(35, {"interviewer": "Ms Rao", "final_status": "Selected"})
+    changed = ds.update_candidate(35, {"interviewer": "Ms Rao", "final_status": "Selected", "office": "Virar"})
     after = ds.record_version(35)
-    check(changed["interviewer"] == "Ms Rao" and changed["final_status"] == "Selected", "update candidate saves only the given fields")
+    check(changed["interviewer"] == "Ms Rao" and changed["final_status"] == "Selected"
+          and changed["office"] == "Virar", "update candidate saves only the given fields, including Office")
     check(before != after and ds.record_version(35) == after, "record version changes when a record changes")
 
     ds.delete_candidate(35)
@@ -122,6 +127,14 @@ def check_options():
     check("cannot be changed" in ds.delete_option_value("source", ds.REFERRAL_SOURCE),
           "the protected Employee Referral name cannot be deleted")
     check(ds.add_option("fresher", "Maybe")[2] != "", "an unknown list is refused")
+
+    saved, existed, error = ds.add_option("office", "Nagpur")
+    check(saved == "Nagpur" and not existed and not error and "Nagpur" in ds.option_lists()["office"],
+          "add an Office choice")
+    changed, error = ds.rename_option_value("office", "Nagpur", "Nagpur City")
+    check(not error and "Nagpur City" in ds.option_lists()["office"], "rename an Office choice")
+    check(ds.delete_option_value("office", "Nagpur City") == "", "delete an unused Office choice")
+    check(ds.option_extras("office") == [], "starting offices are not counted as names added with +")
 
 
 #-------------- End of the code ------------------------------
@@ -163,6 +176,7 @@ def check_snapshot():
     check(ds.get_candidates() == [], "reset removes every candidate")
     added = ds.import_snapshot(snapshot)
     check(added == count and len(ds.get_candidates()) == count, "import snapshot brings the candidates back")
+    check(any(p.get("office") for p in ds.get_candidates()), "import snapshot keeps Office / Location")
     check(ds.add_candidate(person(name="After Restore", contact="9811100003")[0])["sr_no"] > max(
         item["sr_no"] for item in snapshot["candidates"]), "imported Snr. No. values keep the counter growing")
 
@@ -407,6 +421,13 @@ def check_auth():
     check(audit.enabled() and AuditEntry.objects.filter(action="candidate_add", sr_no=35,
                                                         actor_name="check_hr").exists(),
           "adding a candidate writes an activity row with the signed-in username")
+    target_person = ds.get_candidate(35)
+    hr_client.post("/candidates/35/edit/", raw_person(name=target_person["name"], contact=target_person["contact"],
+                                                     interview_date=target_person["interview_date"].isoformat(),
+                                                     office="Pune", version=ds.record_version(35)), **host)
+    office_row = AuditEntry.objects.filter(action="candidate_edit", sr_no=35).first()
+    check(office_row is not None and "Office / Location" in office_row.summary and "Pune" in office_row.summary,
+          "editing Office is recorded with its old and new value")
     hr_client.post("/candidates/35/status/", {"field": "interview_status", "value": "Completed",
                                              "next": "/candidates/"}, **host)
     status_row = AuditEntry.objects.filter(action="candidate_status", sr_no=35).first()

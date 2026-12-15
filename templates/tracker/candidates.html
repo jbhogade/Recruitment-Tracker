@@ -70,7 +70,7 @@
 <!-- ------------- End of the code ------------------------------ -->
 
 
-<!-- ------------- Start Code for Candidates table (all 15 Excel columns) ----------------- -->
+<!-- ------------- Start Code for Candidates table (Excel columns + Office and Documents) ----------------- -->
 <!-- Column order comes from LIST_COLUMNS in tracker/services.py.
      The first two columns stay in place while scrolling sideways. -->
 <section class="panel panel--flush" aria-labelledby="list-title">
@@ -133,6 +133,7 @@
             <th scope="row" class="col-name"><a class="name-link" href="{% url 'tracker:candidate_detail' r.sr_no %}" title="Open details and documents">{{ r.name }}</a></th>
             <td>{{ r.education }}</td>
             <td>{{ r.department }}</td>
+            <td>{% if r.office %}{{ r.office }}{% else %}&ndash;{% endif %}</td>
             <td>{{ r.position }}</td>
             <td>{{ r.experience }}</td>
             <td>{{ r.contact }}</td>
@@ -163,7 +164,7 @@
           </tr>
         {% empty %}
           <tr>
-            <td colspan="18" class="empty-state">
+            <td colspan="19" class="empty-state">
               No candidates match your search. Try fewer words or
               <a href="{% url 'tracker:candidates' %}">clear all filters</a>.
             </td>

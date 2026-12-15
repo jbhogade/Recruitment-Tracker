@@ -3,7 +3,7 @@
 Project guide for Claude (and any developer). Read this first.
 **Keep this file up to date after EVERY update** (see "Rules for working on this project" at the bottom).
 
-**Last updated:** 2026-12-15 (after: activity trail / audit history)
+**Last updated:** 2026-12-15 (after: Office / Location field)
 
 ---
 
@@ -35,12 +35,12 @@ A **local web portal for the company HR team** to record and track recruitment: 
 | Step | Page / feature | Status |
 |---|---|---|
 | 1 | Dashboard | Confirmed by user |
-| 2 | Candidates list (15 Excel columns + Referred By, search, 8 filters, sorting, paging) | Confirmed by user |
+| 2 | Candidates list (16 Excel columns + Referred By, search, 9 filters, sorting, paging) | Confirmed by user |
 | 3 | Add candidate form, Import, Export, Template (CSV / XLSX / XLS), (+) button for dropdown choices, Referred By (Employee) for Employee Referral, **candidate documents** (PDF / images / Word) with a Candidate details page | Accepted by user (moved on to the next step) |
 | 4 | Edit candidate (all fields) and delete candidate (with its documents), conflict protection. Also the Actions menu + quick status change and the full-width layout for all pages | Accepted by user (asked to move to the next master) |
 | 5 | Interviews: Agenda + Calendar, filters, quick Update of one interview | Accepted by user (moved on to step 4) |
 | 6 | Master Lists: Departments, Positions, Education, Reference / Source, Interviewers, Referring employees (add, rename, merge, delete unused, search, sort, unused-only view) | Complete (user asked to continue to the next step) |
-| 7 | Reports: period + filters, key numbers, hiring funnel, bar chart, table grouped by department / position / source / interviewer / referring employee / month with sortable columns, export CSV / XLSX / XLS, print | Complete (user asked to continue to the next step) |
+| 7 | Reports: period + filters, key numbers, hiring funnel, bar chart, table grouped by department / office / position / source / interviewer / referring employee / month with sortable columns, export CSV / XLSX / XLS, print | Complete (user asked to continue to the next step) |
 | 8 | Settings: portal name, team name, default theme, rows per page; data overview + full backup download; system facts | **Complete (user confirmed 2026-12-09)** |
 | 9 | SQL Server storage, login / Admin-HR-Viewer roles, setup file, DB/auth self-check, Admin recovery with forced password change | **Code complete 2026-12-09 (needs one run on the office SQL Server)** |
 | 10 | Users: Admin-only list / add / edit logins (`/users/`); UI labels Admin, Operator (HR), Viewer Only / Auditor | **Code complete 2026-12-13** |
@@ -49,6 +49,7 @@ A **local web portal for the company HR team** to record and track recruitment: 
 | 13 | Login hardening: 5 wrong passwords per username + IP lock that pair for 15 minutes; 8-hour session ends at browser close (`RT_SESSION_HOURS`) | **Code complete 2026-12-15** |
 | 14 | Rotating `logs/portal.log` in the data folder (errors and sign-in warnings) | **Code complete 2026-12-15** |
 | 15 | Activity trail: Admin page + candidate History, records candidate / document / master / settings / user / backup changes with old / new values | **Code complete 2026-12-15** |
+| 16 | Office / Location field: optional dropdown after Department, on forms, list, Import / Export / Template, Reports and Master Lists | **Code complete 2026-12-15** |
 
 Sidebar menu: Dashboard, Candidates, Interviews, Master Lists (URL /departments/), Reports, Activity (Admin only), Users (Admin only) and Settings are all live.
 
@@ -64,7 +65,7 @@ Sidebar menu: Dashboard, Candidates, Interviews, Master Lists (URL /departments/
 - **Admin recovery** runs when the sign-in page is opened after every active Admin was deleted. It creates one Admin with a random temporary password in `data/admin_recovery.txt` (never a fixed password in the code) and forces a new password at the first sign-in. An Admin whose password is only forgotten is not recreated: run `python manage.py ensure_admin --force`.
 - The portal is a single Django process on one PC (fine for the HR team). SQL Server can be on the same PC or in the office network.
 - Only the Windows development setup was considered; the code was tested on Linux with Django's test client and a headless browser, not yet reported back from the user's PC for steps after 2. Step 9 still needs the real SQL Server test.
-- Office / location (Solapur, Pune, Mumbai HO, Virar) is not a field. It may be worth adding later (not requested yet).
+- Office / location (Solapur, Pune, Mumbai HO, Virar) is now the optional **Office / Location** field (Step 16). Not built: an office count / bar on the Dashboard and an office filter on Interviews.
 
 ## 4. Decisions made (and why)
 
@@ -73,6 +74,7 @@ Sidebar menu: Dashboard, Candidates, Interviews, Master Lists (URL /departments/
 - **Step 1-8 were built with JSON files first** (fast, page-by-page). Step 9 added SQL Server; the JSON store remains as the offline fallback (`RT_DB_ENGINE=none`), so the self-check needs no SQL Server.
 - Start from the HR team's current **Excel fields**: Sr. No., Candidate Name, Education, Department, Position, Fresher / Experienced, Contact No., Date of Interview, Interview Status, Interviewer Name, Reference/Source, Month & Year, Remark, Final Status, Expected CTC. New fields only after discussion.
 - **Added field (user request): `referred_by` = "Referred By (Employee)"**, placed right after Reference / Source in the table, Export, Template and Import.
+- **Added field (user request): `office` = "Office / Location"**, placed right after Department in the table, form, Export, Template and Import. Optional (blank allowed for old records). Shared dropdown (four starting offices: Solapur, Pune, Mumbai HO, Virar) with the same (+) button as the other lists; changes in `candidate_rules.DEFAULT_OPTIONS`, the JSON options file or Master Lists > Offices.
 
 **Design**
 - Dark / grey look to reduce load and eye strain, with good visuals. **5 themes:** Dark (default), Grey, Lite (light), Blue, Emerald. Chosen theme is remembered in the browser (`localStorage`). Colours live only in `static/css/themes.css`.
@@ -88,6 +90,7 @@ Sidebar menu: Dashboard, Candidates, Interviews, Master Lists (URL /departments/
 - Blank Interviewer = "Not assigned", blank Source = "Not specified".
 - **Referral rule:** when Source = `Employee Referral` (any spelling of it is stored as exactly that), `referred_by` is **required** (dropdown with (+) on the Add form, shown only for that source; required column value in Import). For any other source it is cleared / ignored. Chosen so HR always knows which employee referred the candidate; the "required" part is easy to relax in `clean_candidate()` if HR wants it optional.
 - **Duplicate rule:** same contact number + same interview date = duplicate (blocked on Add, skipped on Import). Same person on a different date is allowed (re-interview).
+- **Office / Location:** optional, any value from the shared office list (no required rule); blank stays blank for old records. Four starting offices (Solapur, Pune, Mumbai HO, Virar) come from `DEFAULT_OPTIONS` / migration `0006` / Master Lists > Offices.
 - Sr. No. is automatic (highest + 1). Month & Year is calculated from the interview date. Both are ignored in import files.
 
 **Import / Export / Template**
@@ -99,7 +102,7 @@ Sidebar menu: Dashboard, Candidates, Interviews, Master Lists (URL /departments/
 - Limits: 5 MB, 2000 rows per import (`config/settings.py`).
 
 **Dropdown (+) button** (user requirement)
-- Education, Department, Position, Reference / Source, Interviewer and Referred by (employee) are dropdowns with a (+) button that adds a missing value on the spot (saved, selected, no page change). Duplicates in another spelling (BCA / B.C.A.) reuse the existing value.
+- Education, Department, Office / Location, Position, Reference / Source, Interviewer and Referred by (employee) are dropdowns with a (+) button that adds a missing value on the spot (saved, selected, no page change). Duplicates in another spelling (BCA / B.C.A.) reuse the existing value.
 - Fresher/Experienced, Interview Status and Final Status are deliberately **fixed** (Dashboard colours and counts depend on them). Adding a status needs Dashboard work too.
 
 **Candidate documents** (user requirement: multiple documents per candidate; only PDF, images, MS Word)
@@ -127,17 +130,17 @@ Sidebar menu: Dashboard, Candidates, Interviews, Master Lists (URL /departments/
 - Checked at 1920, 1536, 1366, 1024 and 390 px on every page: same content width everywhere, no sideways page scrolling, nothing overflowing. When adding a page: do not set `max-width` on `.content`, and add a `@media (min-width: 1500px)` rule if the page has a multi-column grid.
 
 **Master Lists** (page title "Master Lists", sidebar "Master Lists", URL `/departments/`; logic in `tracker/masters.py`; changes in `tracker/data_store.py`)
-- Five tabs: **Departments & Positions** (two panels side by side), **Education**, **Reference / Source**, **Interviewers**, **Referring employees**. They are the SAME lists as the Add / Edit form dropdowns (values used by saved candidates + values in `data/options.json`). Each name shows candidates using it (link to the filtered Candidates list), in process (Final Status Pending / On Hold), joined, and where it is used. **Positions are not tied to a department** (no dependent dropdown): a decision to raise with the user if HR wants it.
+- Six tabs: **Departments & Positions** (two panels side by side), **Education**, **Offices**, **Reference / Source**, **Interviewers**, **Referring employees**. They are the SAME lists as the Add / Edit form dropdowns (values used by saved candidates + values in `data/options.json`). Each name shows candidates using it (link to the filtered Candidates list), in process (Final Status Pending / On Hold), joined, and where it is used. **Positions are not tied to a department** (no dependent dropdown): a decision to raise with the user if HR wants it.
 - Controls: **Sort** (name A-Z, most candidates, fewest candidates), **Show** (all / unused only), a client-side **search box** above each list, an **Unused** tag on names no candidate uses, an "N unused" badge on tabs. Actions return to the tab they came from.
 - Operations (all POST, CSRF, one-time notice afterwards): **Add** (same as the + button, spelling variants refused), **Rename** (changes ALL candidates that use it and the options.json entry; an existing name is refused: use Merge; case-only rename allowed), **Merge** into another existing name (moves all candidates, removes the old name; JavaScript asks for confirmation), **Delete** (only if NO candidate uses the name).
 - **Protected name:** the source `Employee Referral` cannot be renamed, merged away, merged into, or deleted (`data_store._is_protected`, shown as a note in its Manage row), because it switches on the Referred By rule.
 - Functions: `data_store.rename_option_value / merge_option_values / delete_option_value` work for any list in `OPTION_FIELDS`; the page lists are `MASTER_LISTS` / `TABS` in `masters.py` (add a line + a tab entry for one more list).
-- The Candidates list has **Position** and **Education** filters and an **Interview date from / to** range (`date_from`, `date_to`; wrong dates are ignored; the range also applies to Export). Not built: stored department-position relationship, bulk actions, history of renames.
+- The Candidates list has **Position**, **Education** and **Office / Location** filters and an **Interview date from / to** range (`date_from`, `date_to`; wrong dates are ignored; the range also applies to Export). Not built: stored department-position relationship, bulk actions, history of renames.
 
 **Reports** (`/reports/`, logic in `tracker/reports.py`)
-- **Period** (by interview date): All dates, This month, Last month, Last 30 days, This quarter, This year, Custom dates (from / to; from after to = message and all dates). **Filters:** department, source. Everything is in the web address (bookmarkable).
+- **Period** (by interview date): All dates, This month, Last month, Last 30 days, This quarter, This year, Custom dates (from / to; from after to = message and all dates). **Filters:** department, office, source. Everything is in the web address (bookmarkable).
 - **Key numbers** for every candidate of the period and filters: Candidates, Interviewed (Interview Status Completed), Selected, Joined, Rejected, In process (Pending + On Hold), Selection rate = (Selected + Joined) / (Selected + Joined + Rejected) (same rule as the Dashboard, a test checks they agree), Join rate = Joined / (Selected + Joined). A dash = nothing to divide. **Hiring funnel**: Candidates > Interviewed > Selected or joined > Joined.
-- **One table, six groupings** (tabs): department, position, source, interviewer, referring employee (only candidates that came through an employee referral), month (time order). Columns: Candidates, Interviewed, No-show, Selected, Joined, Rejected, On hold, Pending, Selection rate (%), Join rate (%), Average expected CTC (LPA), plus a **Total** row. Each name (and Total) links to the Candidates list with the same group value, period dates and filters, so the list shows exactly the counted candidates (a test verifies it for every group).
+- **One table, seven groupings** (tabs): department, office, position, source, interviewer, referring employee (only candidates that came through an employee referral), month (time order). Columns: Candidates, Interviewed, No-show, Selected, Joined, Rejected, On hold, Pending, Selection rate (%), Join rate (%), Average expected CTC (LPA), plus a **Total** row. Each name (and Total) links to the Candidates list with the same group value, period dates and filters, so the list shows exactly the counted candidates (a test verifies it for every group).
 - **Export** (CSV / XLSX / XLS, same three formats as everywhere): the table on screen with a Total row (`reports.export_table`, `Report_<group>_<date>_<time>.<ext>`). **Print**: a print layout (white paper, no menu / controls, heading with period and filters) via `@media print` in `reports.css`.
 - **Sorting:** every column heading sorts (`?sort=<key>&dir=asc|desc`; months sort by time; a dash counts as lowest); the sort is kept when the period / filters change and is used by the export. **Bar chart** (same rows as the table, first 12, latest 12 months): Candidates bar with the Joined part in green; names link to the candidates.
 - Not built (not asked): comparison with a previous period, saved / scheduled reports, reports of documents or interviews per day.
@@ -163,7 +166,7 @@ Sidebar menu: Dashboard, Candidates, Interviews, Master Lists (URL /departments/
 - **Start scripts:** `run_server.bat` checks that Python exists, local (127.0.0.1:8000) or `network` mode (0.0.0.0:8012, prints this PC's IPv4 addresses); it stops with a clear message if the database has not been set up (and skips that check when `RT_DB_ENGINE=none`). `run_server_network.bat` calls it. The first-time database setup is `database\Setup-RecruitmentTracker-v1-0.bat`.
 - **Add form:** "Save and add another" (saves, then an empty Add form with the "added" message; documents attached are saved too). **Candidates list:** "Rows per page" 15 / 25 / 50 / 100 (`per_page`, default 15 not written in addresses; export ignores it). **Dashboard:** candidate names link to details; department / source / fresher-experienced bars link to the filtered list.
 - Checked and found fine: every internal link (crawl of ~120 pages: no 4xx / 5xx, duplicate ids, unlabelled fields, console errors), empty portal (no candidates), Marathi / Hindi text (forms, search, CSV / XLSX / XLS export and import, document file names, (+) lists, rename), maximum-length values.
-- Still open / for the user to decide: dependent Position-by-Department dropdown; an Office / Location field; an interview time field.
+- Still open / for the user to decide: dependent Position-by-Department dropdown; an interview time field.
 
 **Settings** (`/settings/`, logic in `tracker/app_settings.py` and `tracker/system_info.py`)
 - Editable (saved in `data/app_settings.json`, daily safety copy like the other files, a missing / damaged / wrong file = standard values): **portal name** (menu, tab title, print heading; default "Recruitment Tracker"), **team name** (default "HR Team"), **default theme** (written into the `<html data-theme>` of every page; a theme the person chose in the browser (`localStorage rt_theme`) still wins; a button forgets that choice), **standard rows per page** (15 / 25 / 50 / 100, used by the Candidates list; `?per_page=` still overrides; export is never limited). Names max 40 characters; nothing is saved while any value is wrong; context processor `themes()` gives every template `APP_NAME`, `TEAM_NAME`, `APP_INITIALS`, `DEFAULT_THEME`.
@@ -175,7 +178,7 @@ Sidebar menu: Dashboard, Candidates, Interviews, Master Lists (URL /departments/
 **SQL Server storage, login and roles (Step 9, built 2026-12-09)**
 - **Switch by environment** (`config/settings.py`): `RT_DB_ENGINE` = `sqlserver` (default) / `sqlite` (self-check) / `none` (JSON fallback). `RT_DB_SERVER` (empty = read `data/db_server.txt`, else localhost), `RT_DB_NAME` (default `RecruitmentTracker-v1-0`), `RT_DB_USER` (empty = Windows Trusted_Connection), `RT_DB_PASSWORD` (never saved), `RT_DB_DRIVER` (ODBC Driver 18), `RT_DB_TRUST_CERT`, `RT_DB_CONNECT_TIMEOUT`. `DATABASES` keeps the AMS `conn_string` style. `USE_SQL_STORAGE` and `AUTH_ENABLED` follow the engine; `RT_AUTH=0` disables login for the JSON self-check. `RT_SESSION_HOURS` (default 8, 1-168) sets the session length; `SESSION_EXPIRE_AT_BROWSER_CLOSE = True`.
 - **Two stores, one API:** `tracker/data_store.py` keeps the original JSON functions and, when a database is configured, forwards every public function to `tracker/data_store_sql.py` via `globals().update({...})`. Pages, Import / Export, Master Lists, Reports and the tools are unchanged. Dictionary keys and meanings are identical.
-- **Models** (`tracker/models.py`, migrations `0001_initial` + `0002_userprofile_must_change_password` + `0003_userprofile_full_name` + `0004_loginattempt` + `0005_auditentry`): `Sequence` (Sr. No. counter, `select_for_update`, never reused), `Candidate` (unique `sr_no`, index on contact + date), `OptionValue` (dropdown extras), `Document` (FK to Candidate by `sr_no`, file stays on disk), `UserProfile` (role + `must_change_password` + `full_name`; `signals.py` creates a Viewer row for every new user), `LoginAttempt` (wrong passwords per username + IP; locked pair and index on `locked_until`), `AuditEntry` (activity trail, see below). `TrackerConfig.default_auto_field = BigAutoField`.
+- **Models** (`tracker/models.py`, migrations `0001_initial` + `0002_userprofile_must_change_password` + `0003_userprofile_full_name` + `0004_loginattempt` + `0005_auditentry` + `0006_candidate_office`): `Sequence` (Sr. No. counter, `select_for_update`, never reused), `Candidate` (unique `sr_no`, index on contact + date; optional `office`), `OptionValue` (dropdown extras), `Document` (FK to Candidate by `sr_no`, file stays on disk), `UserProfile` (role + `must_change_password` + `full_name`; `signals.py` creates a Viewer row for every new user), `LoginAttempt` (wrong passwords per username + IP; locked pair and index on `locked_until`), `AuditEntry` (activity trail, see below). `TrackerConfig.default_auto_field = BigAutoField`.
 - **Documents:** the file layout is unchanged (`data/documents/<6-digit Sr. No.>/`); the list comes from the `Document` table when SQL is used (`documents._read_all` etc. branch on `settings.USE_SQL_STORAGE`), else `data/documents.json`.
 - **Login / roles:** `access.py` (`role_of`, `can_edit`, `is_admin`, `require_roles`), `auth_views.py` (`/login/`, POST-only `/logout/`, `/password-change/` redirects to Profile, safe `next`), `login_guard.py` (5 wrong passwords per username + IP lock the pair for 15 minutes; counters in `LoginAttempt`; a correct sign-in clears them; `DatabaseError` never stops the page), `middleware.LoginRequiredMiddleware` (allowlist `/login/`, `/static/`, `/favicon.ico`, `/health/`) and `middleware.PasswordChangeMiddleware` (blank Full Name or `must_change_password` sends the person to `/profile/`), `context_processors.access` (flags + `display_name` for templates). Mutating views carry `@require_roles("Admin","HR")` (delete / settings = Admin only). Templates hide the buttons and show a read-only note; the Settings menu link is Admin only. `RT_AUTH=0` = everything allowed. Sessions end after `RT_SESSION_HOURS` (default 8, 1-168) or when the browser closes (`SESSION_EXPIRE_AT_BROWSER_CLOSE`).
 - **Admin recovery:** `recovery.ensure_admin_account()` (one Admin only when no active Admin remains; random temporary password in `data/admin_recovery.txt`, mode 600 where supported; `UserProfile.must_change_password=True`; file deleted after the change and skipped by every backup zip) and `python manage.py ensure_admin [--username NAME] [--password P] [--force]` for manual recovery. The sign-in page calls the same helper, so deleting every Admin row in SQL Server is repaired at the next sign-in page. No hidden or fixed-password accounts; the recovered Admin finishes Full Name and a new password on `/profile/`.
@@ -191,8 +194,8 @@ Sidebar menu: Dashboard, Candidates, Interviews, Master Lists (URL /departments/
 - The page searches summary / target / username and filters by change type (50 per page, newest first). The candidate details page shows its latest 30 entries under "Change history". `AuditEntry.action_label` / `role_label` use `audit.ACTION_LABELS` / `access.role_label`.
 
 **Self-check script** (`tests/run_checks.py`, user-visible: README "Checking the portal")
-- Runs the whole portal on a temporary data folder with Django's test client (no extra packages): 259 checks in sections pages, candidates, list, files, unicode, documents, masters, interviews, reports, settings, dashboard, tools, security, safety, conventions, database, auth. `python tests/run_checks.py [--quiet] [section words]`. It was added after a reset of the working environment lost all earlier ad-hoc test scripts.
-- The normal checks force `RT_DB_ENGINE=none` / `RT_AUTH=0` so they stay independent of SQL Server. `check_database` and `check_auth` start `tests/db_checks.py` in a separate process with a temporary SQLite database (`RT_DB_ENGINE=sqlite`), so the whole ORM storage and the role checks run without a real SQL Server (27 + 93 checks, including Users, Profile, Admin recovery, forced password change, wrong-password lockout, session length and the activity trail).
+- Runs the whole portal on a temporary data folder with Django's test client (no extra packages): 276 checks in sections pages, candidates, list, files, unicode, documents, masters, interviews, reports, settings, dashboard, tools, security, safety, conventions, database, auth. `python tests/run_checks.py [--quiet] [section words]`. It was added after a reset of the working environment lost all earlier ad-hoc test scripts.
+- The normal checks force `RT_DB_ENGINE=none` / `RT_AUTH=0` so they stay independent of SQL Server. `check_database` and `check_auth` start `tests/db_checks.py` in a separate process with a temporary SQLite database (`RT_DB_ENGINE=sqlite`), so the whole ORM storage and the role checks run without a real SQL Server (34 + 94 checks, including Users, Profile, Admin recovery, forced password change, wrong-password lockout, session length and the activity trail).
 - **When you add a feature, add a `check_...` function and list it in `SECTIONS`** (keep the comment-block convention). A check should compare with an independent calculation where possible, and it must be able to fail (try breaking the code once to see it fail).
 
 **Second recheck (2026-11-28): what was found and fixed**
@@ -202,7 +205,7 @@ Sidebar menu: Dashboard, Candidates, Interviews, Master Lists (URL /departments/
 - **Tools:** `reset_demo_data.py` now follows `RT_DATA_DIR` like the other tools and also removes `app_settings.json`. All three tools are exercised by `check_tools` (backup zip contents, restore keeps `.damaged`, reset only on YES).
 - **Dashboard alert strip** (`attention` in `build_dashboard_context`): shown above the pipeline only when (a) interviews are past their date but still Scheduled / Rescheduled, (b) interviewed candidates still have Final Status Pending; each line links to the matching Interviews list (`range=overdue` / `range=awaiting`).
 - Code hygiene (`pyflakes`): one unused import and one duplicate import removed. CSS classes used in templates but not styled are only markers / dynamic prefixes (no styling gaps).
-- **Not done, for the user to decide:** an Office / Location field (the company has offices in Solapur, Pune, Mumbai HO and Virar; the HR Excel sheet has no such column; it would be a new dropdown with + like the others, with filter, report grouping and Master List); an interview time field; dependent Position-by-Department dropdown. (Login and user roles were built in Step 9.)
+- **Not done, for the user to decide:** an office count / bar on the Dashboard and an office filter on Interviews (the Office / Location field itself is built in Step 16); an interview time field; dependent Position-by-Department dropdown. (Login and user roles were built in Step 9.)
 
 **Hardening + CI (2026-12-09)**
 - **Portal log:** `LOGGING` in `config/settings.py` writes warnings / errors to `<data folder>/logs/portal.log` with `tracker.logging_utils.DataFolderFileHandler` (5 MB, 5 old files kept; follows `settings.DATA_DIR`, so the self-check writes to its temporary folder). `tracker` logger = INFO (signed-in, wrong password, lock); `django.request` = ERROR. Friendly error pages stay friendly, but the technical detail is kept for the Admin. The log holds usernames / IP addresses of sign-in attempts.
@@ -218,7 +221,7 @@ Sidebar menu: Dashboard, Candidates, Interviews, Master Lists (URL /departments/
 - **Credentials:** the user once pasted GitHub access tokens into the chat so Claude could push. Rules: use a token only for the task asked, through a temporary credential helper (never in a remote URL, in `.git/config`, in a file of the project, in the memory notes, or in a commit); delete the temporary files afterwards; remind the user to **revoke tokens that were shown in a chat** (GitHub > Settings > Developer settings > Personal access tokens). Never ask for tokens; the safe default is to give the user the commands (README section 5h).
 - Updates go to the repository as a branch + Pull Request and are merged only when the user asked for it; no force-push, no deleting files that are not part of the project.
 - **State (2026-12-04):** the repository `jbhogade/Recruitment-Tracker` is **public** (recommend the user makes it private: GitHub > Settings > General > Danger Zone > Change visibility). First upload (2 commits "Add files via upload", 2026-10-25 / 27) was an early version. **Pull Request #1** (branch `update-2026-11-29`, merge commit `cc9975b`) brought it to v1.0: 79 files; `data/` (34 built-in demo candidates, no real people; checked) and `__pycache__` are no longer tracked but **remain in the history of the two earlier commits**. Removing them from history would need a history rewrite + force-push: do it only if the user asks. Files that belong to the user and are not part of the program (`Recruitment_Tracker.docx`, `Recruitment_Tracker_Updated - Copy.xlsx`) were left untouched.
-- A fine-grained token that can only read cannot push (HTTP 403); a classic token with the `repo` scope worked. A fresh anonymous clone of `main` passes the whole self-check (259 checks after Step 15). Every push / Pull Request is also checked automatically by GitHub Actions (`.github/workflows/checks.yml`).
+- A fine-grained token that can only read cannot push (HTTP 403); a classic token with the `repo` scope worked. A fresh anonymous clone of `main` passes the whole self-check (276 checks after Step 16). Every push / Pull Request is also checked automatically by GitHub Actions (`.github/workflows/checks.yml`).
 
 **Network**
 - `ALLOWED_HOSTS` is detected automatically at start-up (localhost, PC name, all IPv4 addresses of the PC) so the portal opens on any PC without editing; extra names via the `RT_ALLOWED_HOSTS` environment variable. `"*"` is only for quick tests with dummy data.
@@ -245,7 +248,7 @@ Recruitment_Tracker_v1-0/
 |   |-- views.py            one function per page / download / button action (+ csrf_failure page); mutating views carry @require_roles
 |   |-- urls.py             page addresses (+ login / logout / password change / profile)
 |   |-- models.py           Candidate, Sequence, OptionValue, Document, UserProfile (role + full_name + must_change_password), LoginAttempt
-|   |-- migrations/         0001_initial.py (all tables), 0002_userprofile_must_change_password.py, 0003_userprofile_full_name.py, 0004_loginattempt.py
+|   |-- migrations/         0001_initial.py (all tables), 0002_userprofile_must_change_password.py, 0003_userprofile_full_name.py, 0004_loginattempt.py, 0005_auditentry.py, 0006_candidate_office.py
 |   |-- data_store_sql.py   SQL Server storage, same functions / keys as the JSON store
 |   |-- data_store.py       JSON storage + dropdown options; forwards to data_store_sql when a database is set
 |   |-- access.py           role_of / role_label / can_edit / is_admin / require_roles decorator
@@ -268,7 +271,7 @@ Recruitment_Tracker_v1-0/
 |   |-- system_info.py      read-only data / system facts for the Settings page
 |   |-- sql_backup.py       SQL Server .bak backup (Admin button on Settings)
 |   |-- interviews.py       Interviews page: ranges, filters, agenda, calendar
-|   |-- masters.py          Master Lists page data (six lists, tabs, sort, show, protected names)
+|   |-- masters.py          Master Lists page data (seven lists, tabs, sort, show, protected names)
 |   |-- reports.py          Reports page: periods, filters, key numbers, funnel, grouped table, export rows
 |   |-- users.py            Users page: list / add / edit logins (Admin only)
 |   |-- profile.py          Own Profile: Full Name and optional password change
@@ -285,7 +288,7 @@ Recruitment_Tracker_v1-0/
 |-- data/          created at run time (db_server.txt, secret_key.txt, admin_recovery.txt [temporary, deleted after the change], documents/<Sr. No.>/; JSON fallback: candidates.json / options.json / documents.json; backups/, import_staging/, notices/); never shipped in zips
 ```
 
-**SQL Server is built:** models + migration in `tracker/`, storage in `data_store_sql.py`, the JSON store kept as the fallback, login / roles in `access.py` / `auth_views.py`. Keep the dictionary keys (`sr_no, name, education, department, position, experience, contact, interview_date, interview_status, interviewer, source, referred_by, month_year, remark, final_status, expected_ctc`) identical in both stores so pages, Import and Export keep working.
+**SQL Server is built:** models + migration in `tracker/`, storage in `data_store_sql.py`, the JSON store kept as the fallback, login / roles in `access.py` / `auth_views.py`. Keep the dictionary keys (`sr_no, name, education, department, office, position, experience, contact, interview_date, interview_status, interviewer, source, referred_by, month_year, remark, final_status, expected_ctc`) identical in both stores so pages, Import and Export keep working.
 
 ## 6. Coding conventions (user requirement)
 
@@ -317,7 +320,7 @@ python manage.py runserver 0.0.0.0:8012
 ```
 (or double-click `database\Setup-RecruitmentTracker-v1-0.bat` once, then `run_server.bat`). Open `http://<this-PC-IP>:8012` and sign in.
 With no SQL Server on the test PC, run everything with `set RT_DB_ENGINE=sqlite` and a temporary `RT_DB_PATH`, or use the offline fallback `set RT_DB_ENGINE=none`.
-Checks: `python tests/run_checks.py` (259 checks; includes `tests/db_checks.py` on a temporary SQLite for SQL storage, login roles and the activity trail), `python manage.py check`, `python -m pyflakes tracker config tools tests`. Reset test data with `python tools/reset_demo_data.py`.
+Checks: `python tests/run_checks.py` (276 checks; includes `tests/db_checks.py` on a temporary SQLite for SQL storage, login roles and the activity trail), `python manage.py check`, `python -m pyflakes tracker config tools tests`. Reset test data with `python tools/reset_demo_data.py`.
 
 ## 8. Rules for working on this project
 

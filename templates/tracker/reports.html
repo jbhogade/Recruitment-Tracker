@@ -12,7 +12,7 @@
 <!-- ------------- Start Code for Print heading (visible only when printing) ----------------- -->
 <div class="print-only">
   <h2>{{ APP_NAME }} &ndash; {{ TEAM_NAME }}: recruitment report &ndash; {{ group_title|lower }}</h2>
-  <p>Period: {{ period_text }}{% if department %} &middot; Department: {{ department }}{% endif %}{% if source %} &middot; Source: {{ source }}{% endif %}</p>
+  <p>Period: {{ period_text }}{% if department %} &middot; Department: {{ department }}{% endif %}{% if office %} &middot; Office: {{ office }}{% endif %}{% if source %} &middot; Source: {{ source }}{% endif %}</p>
 </div>
 <!-- ------------- End of the code ------------------------------ -->
 
@@ -44,6 +44,13 @@
       <select id="r-department" name="department" data-autosubmit>
         <option value="">All</option>
         {% for d in department_options %}<option value="{{ d }}"{% if d == department %} selected{% endif %}>{{ d }}</option>{% endfor %}
+      </select>
+    </div>
+    <div>
+      <label for="r-office">Office / Location</label>
+      <select id="r-office" name="office" data-autosubmit>
+        <option value="">All</option>
+        {% for d in office_options %}<option value="{{ d }}"{% if d == office %} selected{% endif %}>{{ d }}</option>{% endfor %}
       </select>
     </div>
     <div>
@@ -125,7 +132,7 @@
   <div class="list-head">
     <div>
       <h2 id="table-title" class="panel__title">{{ group_title }}</h2>
-      <p class="muted">{{ period_text }}{% if department %} &middot; {{ department }}{% endif %}{% if source %} &middot; {{ source }}{% endif %}</p>
+      <p class="muted">{{ period_text }}{% if department %} &middot; {{ department }}{% endif %}{% if office %} &middot; {{ office }}{% endif %}{% if source %} &middot; {{ source }}{% endif %}</p>
     </div>
     <div class="toolbar no-print">
       <details class="menu">

@@ -22,7 +22,7 @@ from datetime import date
 from django.conf import settings
 
 from . import backups
-from .candidate_rules import OPTION_FIELDS, PLACEHOLDER_VALUES, REFERRAL_SOURCE, clean_text
+from .candidate_rules import DEFAULT_OPTIONS, OPTION_FIELDS, PLACEHOLDER_VALUES, REFERRAL_SOURCE, clean_text
 from .dummy_data import get_candidates as _demo_candidates
 
 _LOCK = threading.RLock()
@@ -57,6 +57,7 @@ def _from_file_format(saved):
     """Reverse of _to_file_format: text date -> date, and add Month & Year."""
     person = dict(saved)
     person.setdefault("referred_by", "")          # records saved before this field existed
+    person.setdefault("office", "")               # records saved before this field existed
     person["interview_date"] = date.fromisoformat(saved["interview_date"])
     person["month_year"] = person["interview_date"].strftime("%b %Y")
     return person
@@ -211,14 +212,22 @@ def _options_file():
 
 
 def _read_options():
+    """Choices added with (+). Missing files / older files also get the built-in choices
+    (the four offices) without writing the file; the first add / rename / delete saves them.
+    A list that already exists in the file is used exactly as saved, so a deleted built-in
+    office does not come back."""
     path = _options_file()
     if not path.exists():
-        return {}
+        return {field: list(values) for field, values in DEFAULT_OPTIONS.items()}
     try:
         with open(path, encoding="utf-8") as handle:
-            return json.load(handle)
+            extra = json.load(handle)
     except (OSError, ValueError):
-        return {}
+        extra = {}
+    for field, values in DEFAULT_OPTIONS.items():
+        if field not in extra:
+            extra[field] = list(values)
+    return extra
 
 
 def _write_options(extra):
@@ -232,8 +241,10 @@ def _write_options(extra):
 
 
 def option_extras(field):
-    """Values of a dropdown that were added with (+) or on the Departments page (kept in options.json)."""
-    return list(_read_options().get(field, []))
+    """Values of a dropdown that were added with (+) or on the Departments page (kept in options.json).
+    Built-in starting values (the four offices) are not counted as additions."""
+    builtin = {same_text(value) for value in DEFAULT_OPTIONS.get(field, [])}
+    return [value for value in _read_options().get(field, []) if same_text(value) not in builtin]
 
 
 def same_text(text):

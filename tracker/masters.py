@@ -25,6 +25,7 @@ MASTER_LISTS = {
     "department":  {"label": "Department",         "plural": "Departments",          "related": ("position",   "Positions used")},
     "position":    {"label": "Position",           "plural": "Positions",            "related": ("department", "Used in departments")},
     "education":   {"label": "Education",          "plural": "Education",            "related": ("department", "Used in departments")},
+    "office":      {"label": "Office / Location",  "plural": "Offices",              "related": ("department", "Departments used")},
     "source":      {"label": "Reference / Source", "plural": "Reference / Sources",  "related": ("department", "Used in departments")},
     "interviewer": {"label": "Interviewer",        "plural": "Interviewers",         "related": ("department", "Interviews for departments")},
     "referred_by": {"label": "Referring employee", "plural": "Referring employees",  "related": ("department", "Candidates for departments")},
@@ -34,6 +35,7 @@ MASTER_LISTS = {
 TABS = [
     ("departments",  "Departments & Positions", ["department", "position"]),
     ("education",    "Education",               ["education"]),
+    ("offices",      "Offices",                 ["office"]),
     ("sources",      "Reference / Source",      ["source"]),
     ("interviewers", "Interviewers",            ["interviewer"]),
     ("employees",    "Referring employees",     ["referred_by"]),

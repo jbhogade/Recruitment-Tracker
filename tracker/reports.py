@@ -25,6 +25,7 @@ from .data_store import get_candidates, option_lists
 # (key in the address ?group=, tab title, column heading in the table / file)
 GROUPS = [
     ("department",  "By department",         "Department"),
+    ("office",      "By office",             "Office / Location"),
     ("position",    "By position",           "Position"),
     ("source",      "By source",             "Reference / Source"),
     ("interviewer", "By interviewer",        "Interviewer"),
@@ -141,10 +142,14 @@ def report_data(params, today=None):
         period = "all"
     start, end, period_text, period_error = period_range(period, today, params.get("date_from", ""), params.get("date_to", ""))
 
-    department, source = params.get("department", "").strip(), params.get("source", "").strip()
+    department = params.get("department", "").strip()
+    office = params.get("office", "").strip()
+    source = params.get("source", "").strip()
     chosen = [p for p in get_candidates()
               if (not start or p["interview_date"] >= start) and (not end or p["interview_date"] <= end)
-              and (not department or p["department"] == department) and (not source or p["source"] == source)]
+              and (not department or p["department"] == department)
+              and (not office or p.get("office", "") == office)
+              and (not source or p["source"] == source)]
 
     # --- the grouped table ---
     pool = [p for p in chosen if p[group]] if group == "referred_by" else chosen     # only referred candidates have an employee
@@ -153,7 +158,7 @@ def report_data(params, today=None):
         buckets.setdefault(person[group], []).append(person)
 
     carry = {k: v for k, v in (("date_from", start.isoformat() if start else ""), ("date_to", end.isoformat() if end else ""),
-                              ("department", department), ("source", source)) if v}
+                              ("department", department), ("office", office), ("source", source)) if v}
 
     def candidates_url(extra):
         return reverse("tracker:candidates") + "?" + urlencode({**carry, **extra})
@@ -178,7 +183,7 @@ def report_data(params, today=None):
     return {
         "group": group, "group_title": group_title, "group_heading": group_heading,
         "period": period, "period_text": period_text, "period_error": period_error,
-        "department": department, "source": source,
+        "department": department, "office": office, "source": source,
         "date_from": params.get("date_from", ""), "date_to": params.get("date_to", ""),
         "sort": sort, "dir": direction,
         "rows": rows, "total": total, "total_url": candidates_url({}),
@@ -194,7 +199,7 @@ def build_reports_context(params, today=None):
     lists = option_lists()
 
     def link(**extra):
-        keep = {k: data[k] for k in ("period", "department", "source") if data[k] and not (k == "period" and data[k] == "all")}
+        keep = {k: data[k] for k in ("period", "department", "office", "source") if data[k] and not (k == "period" and data[k] == "all")}
         if data["period"] == "custom":
             keep.update({k: data[k] for k in ("date_from", "date_to") if data[k]})
         return "?" + urlencode({**keep, **extra})
@@ -238,12 +243,13 @@ def build_reports_context(params, today=None):
         "groups": [{"key": k, "title": t, "url": link(group=k), "is_current": k == data["group"]} for k, t, _ in GROUPS],
         "periods": PERIODS,
         "department_options": lists["department"],
+        "office_options": lists["office"],
         "source_options": lists["source"],
         "metric_headings": METRIC_HEADINGS,
         "funnel": funnel,
-        "export_query": urlencode({**{k: data[k] for k in ("group", "period", "department", "source", "date_from", "date_to", "sort") if data[k]},
+        "export_query": urlencode({**{k: data[k] for k in ("group", "period", "department", "office", "source", "date_from", "date_to", "sort") if data[k]},
                                    **({"dir": data["dir"]} if data["sort"] else {})}),
-        "has_filters": bool(data["department"] or data["source"] or data["period"] != "all"),
+        "has_filters": bool(data["department"] or data["office"] or data["source"] or data["period"] != "all"),
         "today_label": data["today"].strftime("%A, %d %B %Y"),
     })
     return data

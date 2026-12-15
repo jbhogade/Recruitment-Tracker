@@ -42,7 +42,8 @@ ACTION_LABELS = {
 }
 
 FIELD_LABELS = {
-    "name": "Name", "education": "Education", "department": "Department", "position": "Position",
+    "name": "Name", "education": "Education", "department": "Department", "office": "Office / Location",
+    "position": "Position",
     "experience": "Fresher / Experienced", "contact": "Contact No.", "interview_date": "Interview date",
     "interview_status": "Interview Status", "interviewer": "Interviewer", "source": "Reference / Source",
     "referred_by": "Referred By", "remark": "Remark", "final_status": "Final Status",

@@ -15,13 +15,13 @@ from datetime import date
 
 from django.db import IntegrityError, transaction
 
-from .candidate_rules import (OPTION_FIELDS, PLACEHOLDER_VALUES, REFERRAL_SOURCE,
+from .candidate_rules import (DEFAULT_OPTIONS, OPTION_FIELDS, PLACEHOLDER_VALUES, REFERRAL_SOURCE,
                               clean_text)
 from .dummy_data import get_candidates as _demo_candidates
 from .models import Candidate, OptionValue, Sequence
 
 CANDIDATE_FIELDS = [
-    "name", "education", "department", "position", "experience", "contact",
+    "name", "education", "department", "office", "position", "experience", "contact",
     "interview_date", "interview_status", "interviewer", "source", "referred_by",
     "remark", "final_status", "expected_ctc",
 ]
@@ -37,6 +37,7 @@ def _to_dict(person):
         "name": person.name,
         "education": person.education,
         "department": person.department,
+        "office": person.office,
         "position": person.position,
         "experience": person.experience,
         "contact": person.contact,
@@ -154,7 +155,10 @@ def same_text(text):
 
 
 def option_extras(field):
-    return list(OptionValue.objects.filter(field=field).values_list("value", flat=True))
+    """Values added with (+). The built-in starting offices are not counted as additions."""
+    builtin = {same_text(value) for value in DEFAULT_OPTIONS.get(field, [])}
+    values = OptionValue.objects.filter(field=field).values_list("value", flat=True)
+    return [value for value in values if same_text(value) not in builtin]
 
 
 def option_lists(selected=None):

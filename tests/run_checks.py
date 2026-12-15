@@ -91,7 +91,7 @@ def rows_on(html):
 
 def candidate_form(**changes):
     values = {"name": "Check Person", "contact": "9811100001", "experience": "Fresher", "department": "IT",
-              "position": "Developer", "interview_date": "2026-12-10", "expected_ctc": "2.5",
+              "office": "Pune", "position": "Developer", "interview_date": "2026-12-10", "expected_ctc": "2.5",
               "interview_status": "Scheduled", "final_status": "Pending", "education": "", "interviewer": "",
               "source": "", "referred_by": "", "remark": ""}
     values.update(changes)
@@ -115,7 +115,8 @@ def docx_bytes():
 def check_pages():
     fresh()
     urls = ["/", "/candidates/", "/candidates/add/", "/candidates/import/", "/interviews/", "/interviews/?view=calendar",
-            "/interviews/?range=all", "/departments/", "/departments/?tab=education", "/reports/", "/reports/?group=month_year",
+            "/interviews/?range=all", "/departments/", "/departments/?tab=education", "/departments/?tab=offices",
+            "/reports/", "/reports/?group=month_year", "/reports/?group=office",
             "/candidates/1/", "/candidates/1/edit/", "/candidates/1/delete/", "/candidates/export/?format=csv",
             "/candidates/export/?format=xlsx", "/candidates/export/?format=xls", "/candidates/template/?format=xlsx"]
     for url in urls:
@@ -137,6 +138,8 @@ def check_candidates():
     person = [p for p in ds.get_candidates() if p["name"] == "Check Person"][0]
     ok(person["contact"] == "98111 00001" and person["source"] == "Not specified" and person["interviewer"] == "Not assigned", "values cleaned, blanks get defaults")
     ok(person["sr_no"] == 35 and person["month_year"] == "Dec 2026", "Sr. No. 35 and Month & Year are automatic")
+    ok(person["office"] == "Pune", "Office / Location is saved after Department")
+    ok(set(["Solapur", "Pune", "Mumbai HO", "Virar"]) <= set(ds.option_lists()["office"]), "the four offices are offered in the dropdown")
     for bad, why in [({"name": ""}, "empty name"), ({"contact": "123"}, "bad phone"), ({"interview_date": "31/02/2026"}, "bad date"),
                      ({"expected_ctc": "-1"}, "bad CTC"), ({"experience": ""}, "no experience")]:
         response = post("/candidates/add/", candidate_form(**{"contact": "9811100002", **bad}))
@@ -156,10 +159,11 @@ def check_candidates():
     ok(r["Location"].startswith("/candidates/add/?n=") and "Candidate added" in follow(r), "Save and add another opens an empty form with a message")
     # edit
     sr = person["sr_no"]
-    form = candidate_form(name="Check Person Edited", department="HR", expected_ctc="3.25", version=ds.record_version(sr))
+    form = candidate_form(name="Check Person Edited", department="HR", office="Virar", expected_ctc="3.25", version=ds.record_version(sr))
     r = post(f"/candidates/{sr}/edit/", form)
     now = ds.get_candidate(sr)
-    ok(r.status_code == 302 and now["name"] == "Check Person Edited" and now["department"] == "HR" and now["expected_ctc"] == 3.25, "edit saves the changes")
+    ok(r.status_code == 302 and now["name"] == "Check Person Edited" and now["department"] == "HR"
+       and now["office"] == "Virar" and now["expected_ctc"] == 3.25, "edit saves the changes, including Office")
     stale = candidate_form(name="Stale Edit", version=form["version"])
     r = post(f"/candidates/{sr}/edit/", stale)
     ok(r.status_code == 200 and "Somebody changed this candidate" in r.content.decode() and ds.get_candidate(sr)["name"] == "Check Person Edited", "edit with an old version is refused (nothing overwritten)")
@@ -186,6 +190,7 @@ def check_list():
     ok(rows_on(page("/candidates/?per_page=100")) == 34 and rows_on(page("/candidates/?per_page=7")) == 15, "rows per page: 100 works, invalid falls back to 15")
     ok(rows_on(page("/candidates/?q=Aarav")) == 1, "search by name")
     ok(rows_on(page("/candidates/?department=IT&per_page=100")) == sum(p["department"] == "IT" for p in people), "department filter")
+    ok(rows_on(page("/candidates/?office=Pune&per_page=100")) == sum(p["office"] == "Pune" for p in people), "office filter")
     ok(rows_on(page("/candidates/?position=Sales%20Executive&per_page=100")) == sum(p["position"] == "Sales Executive" for p in people), "position filter")
     html = page("/candidates/?sort=expected_ctc&dir=desc&per_page=100")
     values = [float(v) for v in re.findall(r'class="num">(\d+\.?\d*)</td>', html)][:5]
@@ -214,16 +219,17 @@ def check_files():
     for fmt, mime in (("csv", "text/csv"), ("xlsx", "spreadsheetml"), ("xls", "ms-excel")):
         response = get(f"/candidates/export/?format={fmt}")
         headings, rows = read_table(response.content, "x." + fmt)
-        ok(mime in response["Content-Type"] and len(rows) == total and len(headings) == 16, f"export {fmt}: {len(rows)} rows, 16 columns")
+        ok(mime in response["Content-Type"] and len(rows) == total and len(headings) == 17, f"export {fmt}: {len(rows)} rows, 17 columns")
         template = get(f"/candidates/template/?format={fmt}")
         headings, rows = read_table(template.content, "t." + fmt)
-        ok(len(headings) == 16 and rows == [], f"template {fmt}: headings only")
+        ok(len(headings) == 17 and headings.index("Office / Location") == headings.index("Department") + 1
+           and rows == [], f"template {fmt}: headings only, Office after Department")
         again = post("/candidates/import/", {"file": Upload("e." + fmt, response.content)})
         ok(f"{total} cannot be imported" in again.content.decode() and "Already saved" in again.content.decode(), f"re-importing the {fmt} export finds every row already saved")
-    headings = ["Candidate Name", "Department", "Position", "Fresher / Experienced", "Contact No.", "Date of Interview", "Expected CTC"]
-    rows = [["Good One", "IT", "Dev", "fresher", "9870000001", "01-Nov-2026", "3.5 LPA"],
-            ["Bad Phone", "IT", "Dev", "Fresher", "123", "02-Nov-2026", "2"],
-            ["Good Two", "HR", "Recruiter", "Exp", "+91 9870000002", "03/11/2026", "2,5"]]
+    headings = ["Candidate Name", "Department", "Office / Location", "Position", "Fresher / Experienced", "Contact No.", "Date of Interview", "Expected CTC"]
+    rows = [["Good One", "IT", "Pune", "Dev", "fresher", "9870000001", "01-Nov-2026", "3.5 LPA"],
+            ["Bad Phone", "IT", "", "Dev", "Fresher", "123", "02-Nov-2026", "2"],
+            ["Good Two", "HR", "Virar", "Recruiter", "Exp", "+91 9870000002", "03/11/2026", "2,5"]]
     for fmt in ("csv", "xlsx", "xls"):
         fresh()
         result = post("/candidates/import/", {"file": Upload("n." + fmt, write_table(fmt, headings, rows))}).content.decode()
@@ -232,7 +238,8 @@ def check_files():
         ok(len(ds.get_candidates()) == 34, f"import {fmt}: nothing saved at the preview step")
         post("/candidates/import/confirm/", {"token": token.group(1)})
         added = {p["name"]: p for p in ds.get_candidates()}
-        ok(len(ds.get_candidates()) == 36 and added["Good One"]["expected_ctc"] == 3.5 and added["Good Two"]["expected_ctc"] == 2.5, f"import {fmt}: confirmed rows saved, CTC read as 3.5 and 2.5")
+        ok(len(ds.get_candidates()) == 36 and added["Good One"]["expected_ctc"] == 3.5 and added["Good Two"]["expected_ctc"] == 2.5
+           and added["Good One"]["office"] == "Pune" and added["Good Two"]["office"] == "Virar", f"import {fmt}: confirmed rows saved with Office")
     for name, data in [("a.txt", b"hello"), ("a.csv", b""), ("fake.xlsx", b"not excel"), ("m.csv", b"Name,Phone\nA,9811100009\n")]:
         text = post("/candidates/import/", {"file": Upload(name, data)}).content.decode()
         ok("notice--error" in text and "ready to import" not in text.split("notice--error")[0], f"bad file refused with a clear message: {name}")
@@ -252,7 +259,7 @@ def check_unicode():
     ok(rows_on(page("/candidates/?q=" + "पाटील")) == 1, "search finds Devanagari text")
     for fmt in ("csv", "xlsx", "xls"):
         headings, rows = read_table(get(f"/candidates/export/?format={fmt}&q=पाटील").content, "x." + fmt)
-        ok(len(rows) == 1 and rows[0][1][1] == name and rows[0][1][13] == remark, f"Devanagari survives {fmt} export")
+        ok(len(rows) == 1 and rows[0][1][1] == name and rows[0][1][14] == remark, f"Devanagari survives {fmt} export")
     sr = [p for p in ds.get_candidates() if p["name"] == name][0]["sr_no"]
     documents.add_document(sr, "CV / Resume", "", Upload("प्रिया_बायोडेटा.pdf", PDF))
     record = documents.list_documents(sr)[0]
@@ -303,7 +310,7 @@ def check_masters():
     ok(r.json() == {"ok": True, "value": "B.C.A.", "existing": False}, "(+) adds a new Education")
     ok(post("/candidates/options/add/", {"field": "education", "value": "bca"}).json()["existing"], "(+) recognises another spelling of an existing value")
     ok(post("/candidates/options/add/", {"field": "nofield", "value": "x"}).status_code == 400, "(+) refuses an unknown list")
-    for tab in ("departments", "education", "sources", "interviewers", "employees"):
+    for tab in ("departments", "education", "offices", "sources", "interviewers", "employees"):
         ok(get(f"/departments/?tab={tab}").status_code == 200, f"Master Lists tab opens: {tab}")
     n_it = sum(p["department"] == "IT" for p in ds.get_candidates())
     post("/departments/department/rename/", {"old": "IT", "new": "Information Technology"})
@@ -322,6 +329,17 @@ def check_masters():
         post(f"/departments/source/{action}/", data)
     ok([dict(p) for p in ds.get_candidates()] == before, "the source Employee Referral is protected")
     ok(get("/departments/?sort=most&show=unused").status_code == 200 and "Unused" in page("/departments/?tab=education&sort=fewest"), "sort and show choices work")
+    post("/departments/office/add/", {"name": "Nashik"})
+    ok("Nashik" in ds.option_lists()["office"], "add an Office choice")
+    post("/departments/office/rename/", {"old": "Nashik", "new": "Nashik City"})
+    ok("Nashik City" in ds.option_lists()["office"] and "Nashik" not in ds.option_lists()["office"], "rename an Office choice")
+    ok("deleted" in follow(post("/departments/office/delete/", {"old": "Nashik City"})), "delete an unused Office choice")
+    ok(ds.option_extras("office") == [] and ds.option_lists()["office"].count("Solapur") == 1,
+       "starting offices are offered but not counted as names added with +")
+    post("/departments/office/rename/", {"old": "Solapur", "new": "Solapur HQ"})
+    ok("Solapur HQ" in ds.option_lists()["office"] and "Solapur" not in ds.option_lists()["office"],
+       "a starting Office can be renamed and stays renamed")
+    post("/departments/office/rename/", {"old": "Solapur HQ", "new": "Solapur"})
     ok(Client(enforce_csrf_checks=True).post("/departments/department/rename/", {"old": "HR", "new": "H"}, **HOST).status_code == 403, "changes need a security token")
 #-------------- End of the code ------------------------------
 
@@ -391,6 +409,7 @@ def check_reports():
     ok(count({"period": "year"}) == within(date(today.year, 1, 1), date(today.year, 12, 31)), "period: this year")
     lo, hi = sorted(p["interview_date"] for p in people)[8], sorted(p["interview_date"] for p in people)[19]
     ok(count({"period": "custom", "date_from": lo.isoformat(), "date_to": hi.isoformat()}) == within(lo, hi), "period: custom dates, both ends included")
+    ok(count({"office": "Pune"}) == sum(p["office"] == "Pune" for p in people), "office filter counts only that office")
     ok(report_logic.report_data({"period": "custom", "date_from": hi.isoformat(), "date_to": lo.isoformat()}, today)["period_error"] != "", "from after to -> message")
     ok(get("/reports/?group=zz&period=zz&date_from=x&department=Nope").status_code == 200, "garbage in the address -> no crash")
     ok("No candidates in this period" in page("/reports/?department=Nope"), "empty result shows a friendly message")
@@ -407,6 +426,8 @@ def check_reports():
         headings, rows = read_table(get(f"/reports/export/?format={fmt}&group=department&sort=joined&dir=desc").content, "r." + fmt)
         joined = [float(r[1][5]) for r in rows[:-1]]
         ok(headings[0] == "Department" and rows[-1][1][0] == "Total" and joined == sorted(joined, reverse=True), f"export {fmt}: follows the screen sort, Total row last")
+        office_headings, _ = read_table(get(f"/reports/export/?format={fmt}&group=office").content, "o." + fmt)
+        ok(office_headings[0] == "Office / Location", f"export {fmt}: By office uses the Office heading")
     ds.update_candidate(1, {"department": "<script>alert(1)</script>"})
     ok("<script>alert(1)" not in page("/reports/") and "&lt;script&gt;" in page("/reports/"), "markup in a name is escaped")
     ds.update_candidate(1, {"department": "IT"})

@@ -96,7 +96,7 @@ Recruitment_Tracker_v1-0/
 |   |-- file_io.py             Reads / writes CSV, XLSX and XLS files
 |   |-- import_export.py       Export, Template and Import checking logic
 |   |-- interviews.py          Interviews page: ranges, filters, agenda and calendar
-|   |-- masters.py             Master Lists page data (six lists, tabs, sort, show)
+|   |-- masters.py             Master Lists page data (seven lists, tabs, sort, show)
 |   |-- reports.py             Reports page: periods, filters, key numbers, funnel, grouped table, export rows
 |   |-- users.py               Users page: list / add / edit logins (Admin only)
 |   |-- profile.py             Own Profile: Full Name and optional password change
@@ -159,9 +159,9 @@ All text, link, button and status-chip colours reach the accessibility contrast 
 
 ## 5. Candidate fields (from the HR Excel sheet)
 
-Sr. No., Candidate Name, Education, Department, Position, Fresher / Experienced, Contact No., Date of Interview, Interview Status, Interviewer Name, Reference/Source, Month & Year, Remark, Final Status, Expected CTC.
+Sr. No., Candidate Name, Education, Department, Office / Location, Position, Fresher / Experienced, Contact No., Date of Interview, Interview Status, Interviewer Name, Reference/Source, Month & Year, Remark, Final Status, Expected CTC.
 
-**Added field:** **Referred By (Employee)** - shown right after Reference / Source. When Reference / Source is **Employee Referral**, HR must choose the employee who referred the candidate (dropdown with a + button for new names). For every other source it stays blank.
+**Added fields:** **Office / Location** (optional, after Department; dropdown with the four offices Solapur, Pune, Mumbai HO and Virar) and **Referred By (Employee)** (right after Reference / Source). When Reference / Source is **Employee Referral**, HR must choose the employee who referred the candidate (dropdown with a + button for new names). For every other source it stays blank.
 
 Allowed values used for now (to be confirmed with HR):
 - **Interview Status:** Scheduled, Rescheduled, Completed, No Show
@@ -170,9 +170,9 @@ Allowed values used for now (to be confirmed with HR):
 
 ## 5a. Candidates page
 
-- Uses the **full width of the screen**. Shows all 15 Excel columns plus Referred By (employee), Documents and Actions. Sr. No. and Candidate Name stay at the left, and the **Actions** button stays at the right, while you scroll sideways.
-- **Search** looks in name, contact, education, position, department, interviewer, source and remark.
-- **Filters:** Department, Final status, Interview status, Fresher / Experienced, Reference / Source, Referred by (employee), Interviewer, Month & Year. They can be combined.
+- Uses the **full width of the screen**. Shows all Excel columns plus Office / Location, Referred By (employee), Documents and Actions. Sr. No. and Candidate Name stay at the left, and the **Actions** button stays at the right, while you scroll sideways.
+- **Search** looks in name, contact, education, position, department, office, interviewer, source and remark.
+- **Filters:** Department, Office / Location, Final status, Interview status, Fresher / Experienced, Reference / Source, Referred by (employee), Interviewer, Month & Year. They can be combined.
 - **Sorting:** click a column heading (click again to reverse). **Paging:** 15 candidates per page.
 - The web address holds the search / filters, so a filtered list can be bookmarked or shared. Dashboard pipeline numbers link to the matching filtered list.
 
@@ -202,7 +202,7 @@ After a status change you return to the same list (same search, filters and page
 
 ### Plus (+) button on the Add candidate form
 
-**Education, Department, Position, Reference / Source, Interviewer and Referred by (employee)** are dropdowns with a **+** button beside them. If the value you need is not in the list (for example B.C.A. under Education):
+**Education, Department, Office / Location, Position, Reference / Source, Interviewer and Referred by (employee)** are dropdowns with a **+** button beside them. If the value you need is not in the list (for example B.C.A. under Education):
 1. Press **+** (a small box opens under the dropdown).
 2. Type the new value and press **Add** (or Enter).
 3. It is saved for everyone, put in the dropdown in A-Z order, and selected. You carry on filling the form; nothing else is lost.
@@ -226,7 +226,7 @@ Each candidate can have **many documents**: CV / Resume, 10th Certificate, 12th 
 - **Privacy:** documents contain personal data. Only signed-in accounts can open them; use a Viewer account for people who may look but not change. Still restrict the PC / port with Windows Firewall to the office network.
 
 Import rules:
-- Row 1 must contain the column headings. Required columns: Candidate Name, Department, Position, Fresher / Experienced, Contact No., Date of Interview, Expected CTC. Other columns are optional. Heading spelling is flexible ("Mobile", "Dept", "Designation", "Remarks" also work). Unknown columns are ignored.
+- Row 1 must contain the column headings. Required columns: Candidate Name, Department, Position, Fresher / Experienced, Contact No., Date of Interview, Expected CTC. Office / Location (`Office`, `Location` or `Branch`) and the other columns are optional. Heading spelling is flexible ("Mobile", "Dept", "Designation", "Remarks" also work). Unknown columns are ignored.
 - Sr. No. and Month & Year in the file are ignored; the portal calculates them. A file exported from this portal can be imported again.
 - Contact: 10-digit mobile number (+91 and spaces accepted). Dates are read day first: 25-Oct-2026 or 25/10/2026. Expected CTC is in lakh per annum (`3.5`, `3.5 LPA` and `2,5` all work).
 - Blank Interview Status = Scheduled, blank Final Status = Pending, blank Interviewer = Not assigned, blank Source = Not specified.
@@ -261,7 +261,7 @@ Menu: **Interviews**. Shows the interview schedule (one interview per candidate 
 
 ## 5c. Master Lists page
 
-Menu: **Master Lists**. These are the lists behind the dropdowns of the Add / Edit candidate form. Use the tabs: **Departments & Positions**, **Education**, **Reference / Source**, **Interviewers**, **Referring employees**.
+Menu: **Master Lists**. These are the lists behind the dropdowns of the Add / Edit candidate form. Use the tabs: **Departments & Positions**, **Education**, **Offices**, **Reference / Source**, **Interviewers**, **Referring employees**.
 
 - Each name shows how many candidates use it (click the number to see them), how many are **in process** (Final Status Pending or On Hold), how many **joined**, and where it is used.
 - **Add:** type a new name and press Add (the same list the + button on the form uses). A name that exists in another spelling is refused.
@@ -278,9 +278,9 @@ Menu: **Master Lists**. These are the lists behind the dropdowns of the Add / Ed
 
 Menu: **Reports**.
 
-1. Choose the **period** (by interview date): All dates, This month, Last month, Last 30 days, This quarter, This year, or **Custom dates** (From / To). Optionally filter by **department** and **source**. The choices are in the web address, so a report can be bookmarked or sent as a link.
+1. Choose the **period** (by interview date): All dates, This month, Last month, Last 30 days, This quarter, This year, or **Custom dates** (From / To). Optionally filter by **department**, **office** and **source**. The choices are in the web address, so a report can be bookmarked or sent as a link.
 2. **Key numbers:** Candidates, Interviewed, Selected, Joined, Rejected, In process, **Selection rate** and **Join rate**, plus a **hiring funnel** (Candidates > Interviewed > Selected or joined > Joined).
-3. **Table with six views** (tabs): by department, position, source, interviewer, referring employee, month. Columns: Candidates, Interviewed, No-show, Selected, Joined, Rejected, On hold, Pending, Selection rate, Join rate, Average expected CTC, with a **Total** row. Click a name (or Total) to see exactly those candidates in the Candidates list.
+3. **Table with seven views** (tabs): by department, office, position, source, interviewer, referring employee, month. Columns: Candidates, Interviewed, No-show, Selected, Joined, Rejected, On hold, Pending, Selection rate, Join rate, Average expected CTC, with a **Total** row. Click a name (or Total) to see exactly those candidates in the Candidates list.
 4. **Export** the table as **CSV, Excel (.xlsx) or Excel 97-2003 (.xls)** (with the Total row), or press **Print** for a clean paper / PDF version without menu and buttons.
 
 How the numbers are counted: *Interviewed* = Interview Status Completed. *Selected, Joined, Rejected, On hold, Pending* = Final Status. *Selection rate* = (Selected + Joined) / (Selected + Joined + Rejected). *Join rate* = Joined / (Selected + Joined). A dash means there is nothing to divide yet. The report by referring employee counts only candidates that came through an employee referral.
@@ -329,7 +329,7 @@ Only an **Admin** can open Settings, download the zip backup or create the SQL S
 
 ## 5g. Checking the portal (self-check)
 
-Run `python tests/run_checks.py` in the project folder (with the virtual environment active, as `run_server.bat` does). It tries every important feature on a **temporary copy** of the data (your real candidates are never touched) and prints PASS / FAIL for each check: pages, add / edit / delete, import / export / template in all three file types, documents, Marathi / Hindi text, master lists, interviews, reports (numbers compared with an independent count), settings, backups, damaged-file protection and error pages. At the end it shows `N checks, N passed, 0 FAILED` (259 checks at the time of writing).
+Run `python tests/run_checks.py` in the project folder (with the virtual environment active, as `run_server.bat` does). It tries every important feature on a **temporary copy** of the data (your real candidates are never touched) and prints PASS / FAIL for each check: pages, add / edit / delete, import / export / template in all three file types, documents, Marathi / Hindi text, master lists, interviews, reports (numbers compared with an independent count), settings, backups, damaged-file protection and error pages. At the end it shows `N checks, N passed, 0 FAILED` (276 checks at the time of writing).
 
 The normal checks use the JSON fallback, so they need **no SQL Server**. Two further checks start `tests/db_checks.py` in a separate process with a **temporary SQLite database**: the whole SQL storage (candidate pages' data functions, Sr. No. never reused, options, documents, export / import / reset) and the login roles + activity trail (anonymous redirect, wrong password, Viewer read-only, HR edits but no Settings / Users / delete, Admin everything including the Users page, sign out, Admin recovery, forced password change, the `ensure_admin` command and the recorded changes). This proves the database, login and activity code without a SQL Server on the test PC.
 Options: `--quiet` (only failures and the summary), or a word to run one section, for example `python tests/run_checks.py reports`.
@@ -418,11 +418,12 @@ The command does nothing while an active Admin exists, unless `--force` is given
 | 3 | Add candidate, Import, Export, Template (CSV / XLSX / XLS), + button, Referred By, **Candidate documents** (details page) | Confirmed |
 | 4 | Edit candidate, delete candidate (with its documents), Actions menu, quick status change, full-width pages | Confirmed |
 | 5 | Interviews (Agenda + Calendar, quick Update) | Confirmed |
-| 6 | Master Lists (departments, positions, education, sources, interviewers, referring employees) | Complete |
+| 6 | Master Lists (departments, positions, education, offices, sources, interviewers, referring employees) | Complete |
 | 7 | Reports (periods, filters, funnel, chart, sortable grouped table, export, print) | Complete |
 | 8 | Settings (portal name, team name, default theme, rows per page; data overview and backup; system facts) | Complete (confirmed) |
 | 9 | SQL Server storage, login and user roles (Admin / HR / Viewer), setup file | Code complete (run it once on the office SQL Server to confirm) |
 | 10 | Users (Admin-only list / add / edit logins; roles shown as Admin, Operator (HR), Viewer Only / Auditor) | Code complete |
+| 16 | Office / Location field (optional, after Department) on forms, list, import / export / template, reports and Master Lists | Code complete |
 
 After you confirm a page, its link in the left menu is switched on (`templates/partials/_sidebar.html`) and we start the next page.
 

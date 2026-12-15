@@ -64,6 +64,8 @@
     <div class="form__grid">
       {% include "partials/_option_field.html" with name="department" label="Department" required=True selected=values.department options=option_lists.department error=errors.department blank_label="Select" hint="Not in the list? Press + to add it" %}
 
+      {% include "partials/_option_field.html" with name="office" label="Office / Location" required=False selected=values.office options=option_lists.office error=errors.office blank_label="Not specified" hint="Not in the list? Press + to add it" %}
+
       {% include "partials/_option_field.html" with name="position" label="Position" required=True selected=values.position options=option_lists.position error=errors.position blank_label="Select" hint="" %}
 
       {% include "partials/_option_field.html" with name="source" label="Reference / Source" required=False selected=values.source options=option_lists.source error=errors.source blank_label="Not specified" hint="" %}

@@ -119,7 +119,7 @@ def candidates_template(request):
 
 
 #-------------- Start Code for Add / Edit Candidate form (shared) -----------------
-_FORM_KEYS = ["name", "education", "department", "position", "experience", "contact", "interview_date",
+_FORM_KEYS = ["name", "education", "department", "office", "position", "experience", "contact", "interview_date",
               "interview_status", "interviewer", "source", "referred_by", "remark", "final_status", "expected_ctc"]
 
 
@@ -192,7 +192,8 @@ def _values_from_person(person):
     """Saved candidate -> text values for the form fields."""
     return {
         "name": person["name"], "education": person["education"], "department": person["department"],
-        "position": person["position"], "experience": person["experience"], "contact": person["contact"],
+        "office": person.get("office", ""), "position": person["position"],
+        "experience": person["experience"], "contact": person["contact"],
         "interview_date": person["interview_date"].isoformat(),
         "interview_status": person["interview_status"],
         "interviewer": "" if person["interviewer"] == "Not assigned" else person["interviewer"],

@@ -49,6 +49,7 @@ def _instruction_rows():
         "name": ("Full name of the candidate.", "Aarav Kulkarni"),
         "education": ("Highest qualification (optional).", "B.E. (Computer)"),
         "department": ("Department the candidate applied for.", "IT"),
+        "office": ("Office / Location (optional).", "Pune"),
         "position": ("Job position.", "Software Developer"),
         "experience": ("Fresher or Experienced.", "Experienced"),
         "contact": ("10-digit mobile number. +91 and spaces are accepted.", "98765 43210"),

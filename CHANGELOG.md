@@ -15,6 +15,7 @@ python tools/changelog_add.py Added "Candidates page created"
 |---|---|
 
 <!-- NEW ENTRIES GO BELOW THIS LINE (newest first) -->
+- **2026-12-15 12:36** | **Added** | Office / Location field (optional, after Department): shared four-office dropdown with + button, on Add / Edit / details, Candidates search + filter + column, Import / Export / Template, Reports By office + filter, Master Lists > Offices and the change history
 - **2026-12-15 07:33** | **Added** | Activity trail: Admin-only /activity/ page and candidate Change history, recording who changed candidates, documents, master lists, settings, logins and backups with old / new values.
 - **2026-12-15 07:15** | **Changed** | Sign-in page logs signed-in, wrong password and locked events (username + IP, never the password); auth self-check now 79 checks
 - **2026-12-15 07:15** | **Added** | Portal log in the data folder: logs/portal.log (5 MB, 5 old files) keeps errors and sign-in warnings when friendly error pages hide the detail
