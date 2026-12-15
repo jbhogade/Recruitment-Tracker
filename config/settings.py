@@ -325,3 +325,30 @@ def _session_hours():
 SESSION_COOKIE_AGE = _session_hours() * 60 * 60
 SESSION_EXPIRE_AT_BROWSER_CLOSE = True
 #-------------- End of the code ------------------------------
+
+
+#-------------- Start Code for Logging -----------------
+# Errors and security warnings go to <data folder>/logs/portal.log (5 MB, 5 old files kept).
+# The friendly error pages stay friendly; the technical detail is kept here.
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {
+        "plain": {"format": "{asctime} {levelname} {name}: {message}", "style": "{"},
+    },
+    "handlers": {
+        "file": {
+            "class": "tracker.logging_utils.DataFolderFileHandler",
+            "formatter": "plain",
+            "maxBytes": 5 * 1024 * 1024,
+            "backupCount": 5,
+        },
+        "console": {"class": "logging.StreamHandler", "formatter": "plain", "level": "WARNING"},
+    },
+    "root": {"handlers": ["file", "console"], "level": "WARNING"},
+    "loggers": {
+        "tracker": {"handlers": ["file", "console"], "level": "INFO", "propagate": False},
+        "django.request": {"handlers": ["file", "console"], "level": "ERROR", "propagate": False},
+    },
+}
+#-------------- End of the code ------------------------------

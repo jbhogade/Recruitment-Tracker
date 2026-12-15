@@ -659,6 +659,12 @@ def check_security():
        "SECRET_KEY is long and random (RT_SECRET_KEY or a saved random key)")
     ok(settings.CSRF_COOKIE_HTTPONLY is True, "the CSRF cookie is HttpOnly")
 
+    import logging
+    logging.getLogger("tracker.checks").warning("self-check log line")
+    log_file = TEMP / "logs" / "portal.log"
+    ok(log_file.exists() and "self-check log line" in log_file.read_text(encoding="utf-8"),
+       "warnings are written to logs/portal.log in the data folder")
+
     # A damaged one-time message file must not crash the page.
     notice = TEMP / "notices" / ("a" * 32 + ".json")
     notice.parent.mkdir(parents=True, exist_ok=True)

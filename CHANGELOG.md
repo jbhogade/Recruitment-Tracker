@@ -15,6 +15,8 @@ python tools/changelog_add.py Added "Candidates page created"
 |---|---|
 
 <!-- NEW ENTRIES GO BELOW THIS LINE (newest first) -->
+- **2026-12-15 07:15** | **Changed** | Sign-in page logs signed-in, wrong password and locked events (username + IP, never the password); auth self-check now 79 checks
+- **2026-12-15 07:15** | **Added** | Portal log in the data folder: logs/portal.log (5 MB, 5 old files) keeps errors and sign-in warnings when friendly error pages hide the detail
 - **2026-12-15 07:08** | **Changed** | Self-check is now 265 checks (auth section 78); login page shows the remaining wait when locked
 - **2026-12-15 07:08** | **Added** | Sessions end after 8 hours (RT_SESSION_HOURS, 1-168) or when the browser is closed
 - **2026-12-15 07:08** | **Added** | Wrong-password lock: 5 tries per username + IP then a 15 minute wait (LoginAttempt table; other accounts unaffected; a correct sign-in clears it)

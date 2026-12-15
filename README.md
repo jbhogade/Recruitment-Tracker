@@ -85,6 +85,7 @@ Recruitment_Tracker_v1-0/
 |   |-- access.py              Admin / Operator (HR) / Viewer Only / Auditor permissions (stored as Admin / HR / Viewer)
 |   |-- auth_views.py          Sign-in, sign-out and change-password pages
 |   |-- login_guard.py         Wrong-password lockout (5 tries per username + IP, 15 minute wait)
+|   |-- logging_utils.py       Rotating log file in the data folder (logs/portal.log)
 |   |-- recovery.py           Recreates one Admin when no active Admin is left (random temporary password)
 |   |-- signals.py             Gives every new login a role row
 |   |-- services.py            Dashboard calculations; Candidates page search, filters, sorting, paging
@@ -327,7 +328,7 @@ Only an **Admin** can open Settings, download the zip backup or create the SQL S
 
 ## 5g. Checking the portal (self-check)
 
-Run `python tests/run_checks.py` in the project folder (with the virtual environment active, as `run_server.bat` does). It tries every important feature on a **temporary copy** of the data (your real candidates are never touched) and prints PASS / FAIL for each check: pages, add / edit / delete, import / export / template in all three file types, documents, Marathi / Hindi text, master lists, interviews, reports (numbers compared with an independent count), settings, backups, damaged-file protection and error pages. At the end it shows `N checks, N passed, 0 FAILED` (258 checks at the time of writing).
+Run `python tests/run_checks.py` in the project folder (with the virtual environment active, as `run_server.bat` does). It tries every important feature on a **temporary copy** of the data (your real candidates are never touched) and prints PASS / FAIL for each check: pages, add / edit / delete, import / export / template in all three file types, documents, Marathi / Hindi text, master lists, interviews, reports (numbers compared with an independent count), settings, backups, damaged-file protection and error pages. At the end it shows `N checks, N passed, 0 FAILED` (259 checks at the time of writing).
 
 The normal checks use the JSON fallback, so they need **no SQL Server**. Two further checks start `tests/db_checks.py` in a separate process with a **temporary SQLite database**: the whole SQL storage (candidate pages' data functions, Sr. No. never reused, options, documents, export / import / reset) and the login roles (anonymous redirect, wrong password, Viewer read-only, HR edits but no Settings / Users / delete, Admin everything including the Users page, sign out, Admin recovery, forced password change and the `ensure_admin` command). This proves the database and login code without a SQL Server on the test PC.
 Options: `--quiet` (only failures and the summary), or a word to run one section, for example `python tests/run_checks.py reports`.
@@ -403,7 +404,7 @@ The command does nothing while an active Admin exists, unless `--force` is given
 
 **Login is on automatically when a database is configured.** `RT_AUTH=0` turns it off, but that also lets anyone who can reach the PC read personal documents: use it only for the offline self-check, never on the office network.
 
-**Safety:** the database holds personal data. Keep the SQL Server backups running, use a private network / Windows Firewall, give each HR person their own account (do not share the Admin login), and switch Off an account that leaves (Users page).
+**Safety:** the database holds personal data. Keep the SQL Server backups running, use a private network / Windows Firewall, give each HR person their own account (do not share the Admin login), and switch Off an account that leaves (Users page). Errors and security warnings are written to `<data folder>/logs/portal.log` (5 MB, 5 old files kept), so a friendly error page still leaves the technical detail for the Admin. The log holds usernames and IP addresses of sign-in attempts; keep it with the rest of the data.
 
 ## 6. Build plan (one page at a time)
 

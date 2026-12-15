@@ -5,6 +5,8 @@
 # ==========================================================================
 
 #-------------- Start Code for Imports and safe redirect -----------------
+import logging
+
 from django.conf import settings
 from django.contrib.auth import authenticate, login, logout
 from django.db import DatabaseError
@@ -13,6 +15,8 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
 from . import login_guard
+
+logger = logging.getLogger("tracker.auth")
 
 
 def _next_url(request):
@@ -51,6 +55,7 @@ def login_view(request):
 
         wait = login_guard.locked_seconds(username, ip)
         if wait:
+            logger.warning("Sign-in blocked: %s from %s is locked (%s s left)", username or "-", ip or "-", wait)
             error = login_guard.lock_message(wait)
         else:
             user = authenticate(request, username=username, password=password)
@@ -59,9 +64,15 @@ def login_view(request):
                 if username != user.get_username():
                     login_guard.clear(user.get_username(), ip)
                 login(request, user)
+                logger.info("Signed in: %s from %s", user.get_username(), ip or "-")
                 return redirect(_next_url(request))
             locked = login_guard.record_failure(username, ip)
-            error = login_guard.lock_message(locked) if locked else "Wrong username or password."
+            if locked:
+                logger.warning("Sign-in locked after wrong passwords: %s from %s", username or "-", ip or "-")
+                error = login_guard.lock_message(locked)
+            else:
+                logger.info("Wrong password: %s from %s", username or "-", ip or "-")
+                error = "Wrong username or password."
     return render(request, "tracker/login.html", {
         "page_title": "Sign in",
         "error": error,

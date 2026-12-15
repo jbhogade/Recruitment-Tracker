@@ -47,6 +47,7 @@ A **local web portal for the company HR team** to record and track recruitment: 
 | 11 | Full Name on Users; own Profile (`/profile/`) for name + password; top bar shows Full Name | **Code complete 2026-12-13** |
 | 12 | Settings: Admin-only button to create a compressed SQL Server `.bak` in `RT-v1-SQL-DB-BACKUP/` at the project root | **Code complete 2026-12-14** |
 | 13 | Login hardening: 5 wrong passwords per username + IP lock that pair for 15 minutes; 8-hour session ends at browser close (`RT_SESSION_HOURS`) | **Code complete 2026-12-15** |
+| 14 | Rotating `logs/portal.log` in the data folder (errors and sign-in warnings) | **Code complete 2026-12-15** |
 
 Sidebar menu: Dashboard, Candidates, Interviews, Master Lists (URL /departments/), Reports, Users (Admin only) and Settings are all live.
 
@@ -185,7 +186,7 @@ Sidebar menu: Dashboard, Candidates, Interviews, Master Lists (URL /departments/
 - **Not built:** deleting logins from the page, audit trail, moving documents to the agreed candidate-name / timestamp folders (see the separate decision below). **Lockout / session built 2026-12-14** (see Models and Login / roles).
 
 **Self-check script** (`tests/run_checks.py`, user-visible: README "Checking the portal")
-- Runs the whole portal on a temporary data folder with Django's test client (no extra packages): 258 checks in sections pages, candidates, list, files, unicode, documents, masters, interviews, reports, settings, dashboard, tools, security, safety, conventions, database, auth. `python tests/run_checks.py [--quiet] [section words]`. It was added after a reset of the working environment lost all earlier ad-hoc test scripts.
+- Runs the whole portal on a temporary data folder with Django's test client (no extra packages): 259 checks in sections pages, candidates, list, files, unicode, documents, masters, interviews, reports, settings, dashboard, tools, security, safety, conventions, database, auth. `python tests/run_checks.py [--quiet] [section words]`. It was added after a reset of the working environment lost all earlier ad-hoc test scripts.
 - The normal checks force `RT_DB_ENGINE=none` / `RT_AUTH=0` so they stay independent of SQL Server. `check_database` and `check_auth` start `tests/db_checks.py` in a separate process with a temporary SQLite database (`RT_DB_ENGINE=sqlite`), so the whole ORM storage and the role checks run without a real SQL Server (27 + 78 checks, including Users, Profile, Admin recovery, forced password change, wrong-password lockout and session length).
 - **When you add a feature, add a `check_...` function and list it in `SECTIONS`** (keep the comment-block convention). A check should compare with an independent calculation where possible, and it must be able to fail (try breaking the code once to see it fail).
 
@@ -199,6 +200,7 @@ Sidebar menu: Dashboard, Candidates, Interviews, Master Lists (URL /departments/
 - **Not done, for the user to decide:** an Office / Location field (the company has offices in Solapur, Pune, Mumbai HO and Virar; the HR Excel sheet has no such column; it would be a new dropdown with + like the others, with filter, report grouping and Master List); an interview time field; dependent Position-by-Department dropdown. (Login and user roles were built in Step 9.)
 
 **Hardening + CI (2026-12-09)**
+- **Portal log:** `LOGGING` in `config/settings.py` writes warnings / errors to `<data folder>/logs/portal.log` with `tracker.logging_utils.DataFolderFileHandler` (5 MB, 5 old files kept; follows `settings.DATA_DIR`, so the self-check writes to its temporary folder). `tracker` logger = INFO (signed-in, wrong password, lock); `django.request` = ERROR. Friendly error pages stay friendly, but the technical detail is kept for the Admin. The log holds usernames / IP addresses of sign-in attempts.
 - **Safety headers** in `config/settings.py`: `SECURE_CONTENT_TYPE_NOSNIFF`, `X_FRAME_OPTIONS = "DENY"`, `SECURE_REFERRER_POLICY = "same-origin"` and `CSRF_COOKIE_HTTPONLY = True` are set explicitly, so every page tells the browser not to guess file types, cannot be framed by another site, does not leak its address, and the page's JavaScript never needs the CSRF cookie (forms carry a hidden token). Safe over plain office HTTP; `check_security` verifies the response headers and the settings.
 - **SECRET_KEY:** `RT_SECRET_KEY` still wins. When it is not set, `_secret_key()` creates one long random key and saves it in `<data folder>/secret_key.txt` (mode 600) once, so open forms keep working after a restart and every install has a different key. The old weak built-in default is gone (Django's `security.W009` warning no longer appears). The file sits in `data/`, which `.gitignore` already excludes.
 - **Damaged temporary files no longer crash a page:** `notices.take` (one-time messages) and `import_export.load_staged` (staged import rows) catch a bad / unreadable JSON file and behave as "nothing there" (empty notice / expired import) instead of a 500. `check_security` covers both. The real data file keeps its stricter behaviour (`DataFileError`, 503 help page, never overwritten).
@@ -211,7 +213,7 @@ Sidebar menu: Dashboard, Candidates, Interviews, Master Lists (URL /departments/
 - **Credentials:** the user once pasted GitHub access tokens into the chat so Claude could push. Rules: use a token only for the task asked, through a temporary credential helper (never in a remote URL, in `.git/config`, in a file of the project, in the memory notes, or in a commit); delete the temporary files afterwards; remind the user to **revoke tokens that were shown in a chat** (GitHub > Settings > Developer settings > Personal access tokens). Never ask for tokens; the safe default is to give the user the commands (README section 5h).
 - Updates go to the repository as a branch + Pull Request and are merged only when the user asked for it; no force-push, no deleting files that are not part of the project.
 - **State (2026-12-04):** the repository `jbhogade/Recruitment-Tracker` is **public** (recommend the user makes it private: GitHub > Settings > General > Danger Zone > Change visibility). First upload (2 commits "Add files via upload", 2026-10-25 / 27) was an early version. **Pull Request #1** (branch `update-2026-11-29`, merge commit `cc9975b`) brought it to v1.0: 79 files; `data/` (34 built-in demo candidates, no real people; checked) and `__pycache__` are no longer tracked but **remain in the history of the two earlier commits**. Removing them from history would need a history rewrite + force-push: do it only if the user asks. Files that belong to the user and are not part of the program (`Recruitment_Tracker.docx`, `Recruitment_Tracker_Updated - Copy.xlsx`) were left untouched.
-- A fine-grained token that can only read cannot push (HTTP 403); a classic token with the `repo` scope worked. A fresh anonymous clone of `main` passes the whole self-check (258 checks after Step 12). Every push / Pull Request is also checked automatically by GitHub Actions (`.github/workflows/checks.yml`).
+- A fine-grained token that can only read cannot push (HTTP 403); a classic token with the `repo` scope worked. A fresh anonymous clone of `main` passes the whole self-check (259 checks after Step 14). Every push / Pull Request is also checked automatically by GitHub Actions (`.github/workflows/checks.yml`).
 
 **Network**
 - `ALLOWED_HOSTS` is detected automatically at start-up (localhost, PC name, all IPv4 addresses of the PC) so the portal opens on any PC without editing; extra names via the `RT_ALLOWED_HOSTS` environment variable. `"*"` is only for quick tests with dummy data.
@@ -244,6 +246,7 @@ Recruitment_Tracker_v1-0/
 |   |-- access.py           role_of / role_label / can_edit / is_admin / require_roles decorator
 |   |-- auth_views.py       /login/, POST-only /logout/, /password-change/ (redirects to Profile)
 |   |-- login_guard.py      wrong-password lockout (5 tries per username + IP, 15 minute wait)
+|   |-- logging_utils.py    rotating portal.log inside the data folder (follows RT_DATA_DIR)
 |   |-- recovery.py         recreates one Admin when no active Admin remains (random temporary password)
 |   |-- signals.py          creates a Viewer profile for every new user
 |   |-- management/commands/ initdb.py (first Admin, optional demo), ensure_admin.py (manual Admin recovery), add_user.py (team accounts)
@@ -308,7 +311,7 @@ python manage.py runserver 0.0.0.0:8012
 ```
 (or double-click `database\Setup-RecruitmentTracker-v1-0.bat` once, then `run_server.bat`). Open `http://<this-PC-IP>:8012` and sign in.
 With no SQL Server on the test PC, run everything with `set RT_DB_ENGINE=sqlite` and a temporary `RT_DB_PATH`, or use the offline fallback `set RT_DB_ENGINE=none`.
-Checks: `python tests/run_checks.py` (258 checks; includes `tests/db_checks.py` on a temporary SQLite for SQL storage and login roles), `python manage.py check`, `python -m pyflakes tracker config tools tests`. Reset test data with `python tools/reset_demo_data.py`.
+Checks: `python tests/run_checks.py` (259 checks; includes `tests/db_checks.py` on a temporary SQLite for SQL storage and login roles), `python manage.py check`, `python -m pyflakes tracker config tools tests`. Reset test data with `python tools/reset_demo_data.py`.
 
 ## 8. Rules for working on this project
 

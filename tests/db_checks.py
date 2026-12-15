@@ -243,6 +243,10 @@ def check_auth():
     check(not LoginAttempt.objects.filter(key__startswith=f"{victim}|").exists(),
           "a password reset clears the wrong-password counters for the username on every PC")
 
+    log_file = Path(os.environ["RT_DATA_DIR"]) / "logs" / "portal.log"
+    check(log_file.exists() and "Wrong password" in log_file.read_text(encoding="utf-8"),
+          "wrong passwords are written to the portal log")
+
     def sign_in(user, secret):
         client = Client()
         response = client.post("/login/", {"username": user.get_username(), "password": secret}, **host)
