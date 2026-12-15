@@ -7,6 +7,7 @@
 #        Document         - one row per candidate document (the file stays on disk)
 #        UserProfile      - role of a login account (Admin / HR / Viewer)
 #        LoginAttempt     - wrong passwords per username + IP (slows down guessing)
+#        AuditEntry       - who changed what, when, with the old / new values
 # ==========================================================================
 
 #-------------- Start Code for Imports -----------------
@@ -152,4 +153,44 @@ class LoginAttempt(models.Model):
     def __str__(self):
         state = "locked" if self.locked_until else f"{self.failures} wrong"
         return f"{self.username} @ {self.ip or '-'}: {state}"
+#-------------- End of the code ------------------------------
+
+
+#-------------- Start Code for Activity / audit table -----------------
+class AuditEntry(models.Model):
+    """One change made through the portal: who, what, when and the old / new values.
+    The login may later be removed, so the username and role are kept as text too."""
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                              related_name="audit_entries")
+    actor_name = models.CharField(max_length=150, blank=True, default="")
+    actor_role = models.CharField(max_length=20, blank=True, default="")
+    action = models.CharField(max_length=40)
+    sr_no = models.IntegerField(null=True, blank=True)
+    target = models.CharField(max_length=150, blank=True, default="")
+    summary = models.CharField(max_length=300)
+    changes = models.TextField(blank=True, default="")
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        verbose_name = "Audit entry"
+        verbose_name_plural = "Audit entries"
+        indexes = [
+            models.Index(fields=["action", "created_at"], name="tracker_audit_action_idx"),
+            models.Index(fields=["sr_no", "created_at"], name="tracker_audit_sr_idx"),
+        ]
+
+    def __str__(self):
+        return f"{self.created_at:%d %b %Y %H:%M} {self.actor_name}: {self.summary}"
+
+    @property
+    def action_label(self):
+        from .audit import label
+        return label(self.action)
+
+    @property
+    def role_label(self):
+        from .access import role_label
+        return role_label(self.actor_role) if self.actor_role else ""
 #-------------- End of the code ------------------------------

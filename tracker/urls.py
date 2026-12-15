@@ -51,6 +51,8 @@ urlpatterns = [
     # Reports (period, filters, grouped table) and its CSV / XLSX / XLS export
     path("reports/", views.reports, name="reports"),
     path("reports/export/", views.reports_export, name="reports_export"),
+
+    path("activity/", views.activity, name="activity"),
     # Settings (portal name, team name, default theme, rows per page), data overview and full backup
     path("settings/", views.settings_page, name="settings"),
     path("settings/save/", views.settings_save, name="settings_save"),

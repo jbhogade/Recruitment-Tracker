@@ -35,6 +35,10 @@
       Reports
     </a>
     {% if auth_enabled and is_admin %}
+    <a class="nav__item {% if active_nav == 'activity' %}is-active{% endif %}"
+       href="{% url 'tracker:activity' %}"{% if active_nav == 'activity' %} aria-current="page"{% endif %}>
+      Activity
+    </a>
     <a class="nav__item {% if active_nav == 'users' %}is-active{% endif %}"
        href="{% url 'tracker:users' %}"{% if active_nav == 'users' %} aria-current="page"{% endif %}>
       Users

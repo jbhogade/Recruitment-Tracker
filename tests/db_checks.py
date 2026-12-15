@@ -400,6 +400,61 @@ def check_auth():
     check(admin_client.get("/users/missing_user/edit/", **host).status_code == 404,
           "unknown username on Edit is 404")
 
+    # ---- Activity trail (who changed what) ----
+    from django.db import DatabaseError
+    from tracker import app_settings, audit
+    from tracker.models import AuditEntry
+    check(audit.enabled() and AuditEntry.objects.filter(action="candidate_add", sr_no=35,
+                                                        actor_name="check_hr").exists(),
+          "adding a candidate writes an activity row with the signed-in username")
+    hr_client.post("/candidates/35/status/", {"field": "interview_status", "value": "Completed",
+                                             "next": "/candidates/"}, **host)
+    status_row = AuditEntry.objects.filter(action="candidate_status", sr_no=35).first()
+    check(status_row is not None and "Completed" in status_row.summary and status_row.changes,
+          "a quick status change is recorded with the new value")
+    hr_client.post("/departments/education/add/", {"name": "B.Sc Audit"}, **host)
+    check(AuditEntry.objects.filter(action="master_add", target="B.Sc Audit").exists(),
+          "adding a master list value is recorded")
+    check(AuditEntry.objects.filter(action="user_add", target="new_operator").exists(),
+          "creating a login is recorded")
+    before_settings = app_settings.load()
+    admin_client.post("/settings/save/", {"portal_name": "Audit Portal", "team_name": before_settings["team_name"],
+                                          "default_theme": before_settings["default_theme"],
+                                          "rows_per_page": before_settings["rows_per_page"]}, **host)
+    settings_row = AuditEntry.objects.filter(action="settings_save").first()
+    check(settings_row is not None and "Audit Portal" in settings_row.summary,
+          "saving Settings records the old and the new portal name")
+    saved = admin_client.post("/settings/save/", {"portal_name": before_settings["portal_name"],
+                                                  "team_name": before_settings["team_name"],
+                                                  "default_theme": before_settings["default_theme"],
+                                                  "rows_per_page": before_settings["rows_per_page"]}, **host)
+    check(saved.status_code == 302, "the original Settings values are restored after the check")
+
+    check(anonymous.get("/activity/", **host).status_code == 302
+          and "/login/" in anonymous.get("/activity/", **host)["Location"],
+          "a person who is not signed in is sent to login for Activity")
+    check(hr_client.get("/activity/", **host).status_code == 403, "Operator (HR) cannot open Activity")
+    check(viewer_client.get("/activity/", **host).status_code == 403, "Viewer cannot open Activity")
+    activity_html = admin_client.get("/activity/", **host).content.decode()
+    check(admin_client.get("/activity/", **host).status_code == 200 and "Candidate added" in activity_html
+          and "check_hr" in activity_html, "the Admin sees the recorded changes and who made them")
+    filtered_html = admin_client.get("/activity/?q=From HR", **host).content.decode()
+    check("From HR" in filtered_html and "Audit Portal" not in filtered_html,
+          "searching Activity narrows the list")
+    action_html = admin_client.get("/activity/?action=candidate_status", **host).content.decode()
+    action_body = action_html.split("<tbody>", 1)[1].split("</tbody>", 1)[0]
+    check("Status changed" in action_body and "Candidate added" not in action_body,
+          "the change-type filter shows only that kind of change")
+    detail_html = admin_client.get("/candidates/35/", **host).content.decode()
+    check("Change history" in detail_html and "Status changed" in detail_html,
+          "the candidate page shows its own change history")
+
+    with patch("tracker.audit.AuditEntry.objects.create", side_effect=DatabaseError("activity table down")):
+        survived = hr_client.post("/candidates/add/", raw_person(name="Audit Failure", contact="9811100099",
+                                                                 interview_date="2026-12-11"), **host)
+    check(survived.status_code == 302 and any(c["name"] == "Audit Failure" for c in ds.get_candidates()),
+          "a failing activity table never blocks saving a candidate")
+
     check(viewer_client.post("/logout/", **host).status_code == 302, "Sign out works")
     check(viewer_client.get("/candidates/", **host).status_code == 302, "after signing out the pages are closed again")
     probe, _ = sign_in(admin, password)
