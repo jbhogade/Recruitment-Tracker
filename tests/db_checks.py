@@ -35,7 +35,7 @@ from django.db import connections
 settings.DATA_DIR = Path(os.environ["RT_DATA_DIR"])
 settings.DATA_DIR.mkdir(parents=True, exist_ok=True)
 
-from tracker import data_store as ds, documents, sql_backup          # noqa: E402
+from tracker import data_store as ds, documents, login_guard, sql_backup          # noqa: E402
 from tracker.candidate_rules import clean_candidate                  # noqa: E402
 
 RESULTS = {"pass": 0, "fail": 0}
@@ -184,7 +184,11 @@ def make_user(username, role, password="CheckPass123", full_name=None):
 def check_auth():
     from django.contrib.auth import get_user_model
     from django.test import Client
-    from tracker.models import UserProfile
+    from django.utils import timezone
+
+    from datetime import timedelta
+
+    from tracker.models import LoginAttempt, UserProfile
     User = get_user_model()
     ds.reset()
     ds.seed_demo()
@@ -201,6 +205,43 @@ def check_auth():
 
     wrong = anonymous.post("/login/", {"username": "check_admin", "password": "wrong"}, **host)
     check(wrong.status_code == 200 and "Wrong username or password" in wrong.content.decode(), "a wrong password is refused")
+
+    # ---- Wrong-password lockout and session length ----
+    check(settings.SESSION_COOKIE_AGE == 8 * 60 * 60 and settings.SESSION_EXPIRE_AT_BROWSER_CLOSE is True,
+          "a session ends after 8 hours or when the browser closes")
+
+    victim = viewer.get_username()
+    ip = "127.0.0.1"
+    last = None
+    for _ in range(settings.LOGIN_MAX_ATTEMPTS):
+        last = anonymous.post("/login/", {"username": victim, "password": "wrong"}, **host)
+    check(last.status_code == 200 and "Too many wrong attempts" in last.content.decode(),
+          "after 5 wrong passwords the sign-in page asks to wait")
+    check(login_guard.locked_seconds(victim, ip) > 0, "the username + IP pair is locked")
+
+    blocked = anonymous.post("/login/", {"username": victim, "password": "CheckPass123"}, **host)
+    check(blocked.status_code == 200 and "Too many wrong attempts" in blocked.content.decode(),
+          "the correct password is refused while the pair is locked")
+
+    other = Client()
+    check(other.post("/login/", {"username": admin.get_username(), "password": password}, **host).status_code == 302,
+          "another account can still sign in while one pair is locked")
+
+    LoginAttempt.objects.filter(key=login_guard.key_for(victim, ip)).update(
+        locked_until=timezone.now() - timedelta(seconds=1))
+    after = Client()
+    check(after.post("/login/", {"username": victim, "password": "CheckPass123"}, **host).status_code == 302,
+          "after the lock ends the correct password works again")
+    check(not LoginAttempt.objects.filter(key=login_guard.key_for(victim, ip)).exists(),
+          "a successful sign-in clears the wrong-password counter")
+
+    for _ in range(settings.LOGIN_MAX_ATTEMPTS):
+        anonymous.post("/login/", {"username": victim, "password": "wrong"},
+                       REMOTE_ADDR="10.0.0.9", **host)
+    check(login_guard.locked_seconds(victim, "10.0.0.9") > 0, "a second PC locks the same username separately")
+    login_guard.clear_username(victim)
+    check(not LoginAttempt.objects.filter(key__startswith=f"{victim}|").exists(),
+          "a password reset clears the wrong-password counters for the username on every PC")
 
     def sign_in(user, secret):
         client = Client()

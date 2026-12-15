@@ -307,4 +307,21 @@ CSRF_COOKIE_SAMESITE = "Lax"
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator", "OPTIONS": {"min_length": 8}},
 ]
+# Wrong passwords: 5 tries per username + IP, then a 15 minute wait.
+LOGIN_MAX_ATTEMPTS = 5
+LOGIN_LOCK_MINUTES = 15
+LOGIN_ATTEMPT_WINDOW_MINUTES = 15
+# A session ends after this many hours, or sooner when the browser is closed.
+# Change it without editing code:  set RT_SESSION_HOURS=12   (1 to 168)
+def _session_hours():
+    raw = os.environ.get("RT_SESSION_HOURS", "8").strip()
+    try:
+        hours = int(raw)
+    except ValueError:
+        return 8
+    return hours if 1 <= hours <= 168 else 8
+
+
+SESSION_COOKIE_AGE = _session_hours() * 60 * 60
+SESSION_EXPIRE_AT_BROWSER_CLOSE = True
 #-------------- End of the code ------------------------------

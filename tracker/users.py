@@ -15,6 +15,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from .access import role_label, role_of
+from . import login_guard
 from .models import UserProfile
 from .profile import clean_full_name
 
@@ -192,6 +193,7 @@ def update_account(account, role, is_active, password1, password2, actor, full_n
             account.set_password(password)
             account.save(update_fields=["password"])
             profile.must_change_password = True
+            login_guard.clear_username(account.get_username())
         profile.save()
     return account, {}
 #-------------- End of the code ------------------------------

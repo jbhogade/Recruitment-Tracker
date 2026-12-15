@@ -9,6 +9,7 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ObjectDoesNotExist, ValidationError
 
 from .models import UserProfile
+from . import login_guard
 
 FULL_NAME_MAX = 80
 
@@ -86,6 +87,7 @@ def save_own_profile(user, full_name, current_password, new_password1, new_passw
         user.set_password(new_password1)
         user.save(update_fields=["password"])
         profile.must_change_password = False
+        login_guard.clear_username(user.get_username())
         from .recovery import remove_recovery_file
         remove_recovery_file()
     profile.save()

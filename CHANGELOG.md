@@ -15,6 +15,9 @@ python tools/changelog_add.py Added "Candidates page created"
 |---|---|
 
 <!-- NEW ENTRIES GO BELOW THIS LINE (newest first) -->
+- **2026-12-15 07:08** | **Changed** | Self-check is now 265 checks (auth section 78); login page shows the remaining wait when locked
+- **2026-12-15 07:08** | **Added** | Sessions end after 8 hours (RT_SESSION_HOURS, 1-168) or when the browser is closed
+- **2026-12-15 07:08** | **Added** | Wrong-password lock: 5 tries per username + IP then a 15 minute wait (LoginAttempt table; other accounts unaffected; a correct sign-in clears it)
 - **2026-12-14 12:07** | **Changed** | Self-check is now 258 checks (auth section 69)
 - **2026-12-14 12:07** | **Fixed** | Settings page now shows problem messages (not only success messages), so a failed SQL Server backup explains the reason
 - **2026-12-14 12:07** | **Added** | Settings: Admin-only 'Create SQL Server backup (.bak)' writes a compressed backup to RT-v1-SQL-DB-BACKUP/ (SQL Server does the backup; hidden when not using SQL Server)

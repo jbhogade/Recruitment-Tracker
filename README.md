@@ -84,6 +84,7 @@ Recruitment_Tracker_v1-0/
 |   |-- data_store.py          Chooses SQL Server or the JSON fallback (data/candidates.json)
 |   |-- access.py              Admin / Operator (HR) / Viewer Only / Auditor permissions (stored as Admin / HR / Viewer)
 |   |-- auth_views.py          Sign-in, sign-out and change-password pages
+|   |-- login_guard.py         Wrong-password lockout (5 tries per username + IP, 15 minute wait)
 |   |-- recovery.py           Recreates one Admin when no active Admin is left (random temporary password)
 |   |-- signals.py             Gives every new login a role row
 |   |-- services.py            Dashboard calculations; Candidates page search, filters, sorting, paging
@@ -308,6 +309,7 @@ How the numbers are counted: *Interviewed* = Interview Status Completed. *Select
 | `RT_DB_PASSWORD` | `set RT_DB_PASSWORD=...` | Password for `RT_DB_USER`; never saved in a file. |
 | `RT_DB_DRIVER` | `set RT_DB_DRIVER=ODBC Driver 18 for SQL Server` | ODBC driver name. |
 | `RT_AUTH` | `set RT_AUTH=0` | Turns login off (only for the offline JSON self-check; login is on by default with a database). |
+| `RT_SESSION_HOURS` | `set RT_SESSION_HOURS=12` | Hours before a signed-in session ends (1 to 168; default 8). A closed browser ends it sooner. |
 
 Limits (file size, rows per import, documents per candidate) are in `config/settings.py`; the portal name, team name, default theme and standard rows per page are on the Settings page.
 
@@ -383,6 +385,8 @@ If GitHub reports a **conflict**, someone changed the same lines on GitHub: open
 **Users page** (menu **Users**, Admin only): list every login (username, Full Name, role, Active / Off, last sign-in), add a login, and edit Full Name / role / Active / password. Full Name is required. A new or reset password must be changed at the next sign-in. The last active Admin cannot be switched Off or demoted; you cannot switch your own account Off. Accounts are not deleted from the page (Off is enough). The command `python manage.py add_user priya --role HR` still works if you prefer the command line.
 
 The top bar shows your **Full Name** (click it for **Profile** at `/profile/`) and your role. On Profile you can change your Full Name and your own password. Role is not changed there. `/password-change/` redirects to Profile. For a forgotten **Admin** password, use `python manage.py ensure_admin --force`. Sign out with the **Sign out** button (a form post, so another website cannot sign people out).
+
+**Wrong-password lock and session length:** after **5 wrong passwords** for the same username from the same PC, signing in waits **15 minutes** (the counters are in the `LoginAttempt` table, so restarting the portal does not reset them; a correct sign-in clears them, and other accounts are not affected). A session ends after **8 hours** or when the browser is closed, whichever comes first. Change the hours with `set RT_SESSION_HOURS=12` (1 to 168) before starting the portal.
 
 **Admin recovery (no hidden accounts):** if every active Admin account is deleted from SQL Server, opening the sign-in page recreates **one** Admin with a random temporary password. The password is written to `data/admin_recovery.txt` (mode 600 / owner-only where the operating system supports it), never stored in the code, and the account must choose a new password after signing in. The same can be done by hand:
 

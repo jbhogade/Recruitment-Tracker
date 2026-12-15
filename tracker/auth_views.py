@@ -12,6 +12,8 @@ from django.shortcuts import redirect, render
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
+from . import login_guard
+
 
 def _next_url(request):
     """Where to go after login: only an address inside this portal."""
@@ -45,11 +47,21 @@ def login_view(request):
     if request.method == "POST":
         username = request.POST.get("username", "").strip()
         password = request.POST.get("password", "")
-        user = authenticate(request, username=username, password=password)
-        if user is not None and user.is_active:
-            login(request, user)
-            return redirect(_next_url(request))
-        error = "Wrong username or password."
+        ip = login_guard.client_ip(request)
+
+        wait = login_guard.locked_seconds(username, ip)
+        if wait:
+            error = login_guard.lock_message(wait)
+        else:
+            user = authenticate(request, username=username, password=password)
+            if user is not None and user.is_active:
+                login_guard.clear(username, ip)
+                if username != user.get_username():
+                    login_guard.clear(user.get_username(), ip)
+                login(request, user)
+                return redirect(_next_url(request))
+            locked = login_guard.record_failure(username, ip)
+            error = login_guard.lock_message(locked) if locked else "Wrong username or password."
     return render(request, "tracker/login.html", {
         "page_title": "Sign in",
         "error": error,

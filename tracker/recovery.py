@@ -21,6 +21,7 @@ from django.contrib.auth import get_user_model
 from django.db import transaction
 
 from .models import UserProfile
+from . import login_guard
 
 RECOVERY_FILENAME = "admin_recovery.txt"
 #-------------- End of the code ------------------------------
@@ -118,6 +119,7 @@ def ensure_admin_account(username=None, password=None, force=False):
         profile.role = UserProfile.ROLE_ADMIN
         profile.must_change_password = True
         profile.save()
+        login_guard.clear_username(user.get_username())
 
     result = {
         "username": username,

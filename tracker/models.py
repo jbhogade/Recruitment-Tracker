@@ -6,6 +6,7 @@
 #        OptionValue      - dropdown choices added with (+) / Master Lists
 #        Document         - one row per candidate document (the file stays on disk)
 #        UserProfile      - role of a login account (Admin / HR / Viewer)
+#        LoginAttempt     - wrong passwords per username + IP (slows down guessing)
 # ==========================================================================
 
 #-------------- Start Code for Imports -----------------
@@ -127,4 +128,28 @@ class UserProfile(models.Model):
 
     def __str__(self):
         return f"{self.user.get_username()}: {self.role}"
+#-------------- End of the code ------------------------------
+
+
+#-------------- Start Code for Failed sign-in table -----------------
+class LoginAttempt(models.Model):
+    """Wrong passwords for one username + IP address.
+    After LOGIN_MAX_ATTEMPTS wrong tries the pair is locked for LOGIN_LOCK_MINUTES,
+    so nobody can guess a password in a hurry. A successful sign-in removes the row."""
+
+    key = models.CharField(max_length=255, unique=True)
+    username = models.CharField(max_length=150)
+    ip = models.CharField(max_length=45)
+    failures = models.IntegerField(default=0)
+    first_failure_at = models.DateTimeField(default=timezone.now)
+    locked_until = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = "Login attempt"
+        verbose_name_plural = "Login attempts"
+        indexes = [models.Index(fields=["locked_until"], name="tracker_login_locked_idx")]
+
+    def __str__(self):
+        state = "locked" if self.locked_until else f"{self.failures} wrong"
+        return f"{self.username} @ {self.ip or '-'}: {state}"
 #-------------- End of the code ------------------------------
