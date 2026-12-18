@@ -391,12 +391,14 @@ def check_auth():
           "an Admin gets a clear message when SQL Server is not in use")
     with patch("tracker.sql_backup.run_backup",
                return_value={"path": r"D:\X\RT-v1-SQL-DB-BACKUP\Recruitment-Tracker-V1-0-14122026-090507.bak",
-                             "size": 2048, "compressed": True}):
+                             "size": 2048, "compressed": True, "removed": [f"old{i}.bak" for i in range(2)],
+                             "keep": 14}):
         made = admin_client.post("/settings/sql-backup/", **host)
     made_text = admin_client.get(made["Location"], **host).content.decode()
     check(made.status_code == 302 and "SQL Server backup saved (compressed, 2.0 KB)" in made_text
-          and "Recruitment-Tracker-V1-0-14122026-090507.bak" in made_text,
-          "a successful backup reports the saved path and size")
+          and "Recruitment-Tracker-V1-0-14122026-090507.bak" in made_text
+          and "Removed 2 old backup file(s); newest 14 kept." in made_text,
+          "a successful backup reports the saved path, size and removed old files")
     with patch("tracker.sql_backup.run_backup", side_effect=sql_backup.BackupError("SQL Server could not create the backup. Check the folder.")):
         failed = admin_client.post("/settings/sql-backup/", **host)
     failed_text = admin_client.get(failed["Location"], **host).content.decode()

@@ -483,6 +483,26 @@ def check_settings():
     ok("BACKUP DATABASE [RecruitmentTracker-v1-0]" in sql and "WITH COMPRESSION, CHECKSUM" in sql and "INIT" not in sql, "SQL backup command is compressed and never overwrites")
     ok(sql_backup.backup_sql("a]b", "'c'") == "BACKUP DATABASE [a]]b] TO DISK = N'''c''' WITH COMPRESSION, CHECKSUM, STATS = 10;", "SQL backup command quotes names and paths safely")
     ok(sql_backup.backup_folder().name == "RT-v1-SQL-DB-BACKUP" and sql_backup.backup_folder().parent == Path(PROJECT), "SQL backup folder sits at the project root")
+
+    # --- .bak retention (keep newest N portal backups, never other files) ---
+    import tempfile as _tempfile
+    tmp = Path(_tempfile.mkdtemp(prefix="rt_bak_keep_"))
+    earlier = [datetime(2026, 12, 1, 9, 0, 0) + timedelta(seconds=n) for n in range(5)]
+    for moment in earlier:
+        (tmp / sql_backup.backup_file_name(moment)).write_bytes(b"BAK")
+    (tmp / "Notes.txt").write_text("keep me", encoding="utf-8")
+    (tmp / "Other-backup.bak").write_bytes(b"other")
+    removed = sql_backup.prune_old(tmp, keep=2)
+    remaining = sorted(p.name for p in tmp.glob("*.bak"))
+    ok(sorted(p.name for p in removed) == sorted(sql_backup.backup_file_name(m) for m in earlier[:3])
+          and remaining == sorted([sql_backup.backup_file_name(m) for m in earlier[3:]] + ["Other-backup.bak"])
+          and (tmp / "Notes.txt").exists(),
+          "prune_old keeps the newest .bak files and leaves other files alone")
+    ok(sql_backup.keep_count() == 14 and sql_backup.old_backups(tmp, keep=14) == []
+          and sql_backup.prune_old(tmp, keep=14) == [],
+          "default retention keeps up to 14 portal .bak files")
+    with override_settings(SQL_BACKUP_KEEP=0):
+        ok(sql_backup.keep_count() == sql_backup.DEFAULT_KEEP, "an invalid retention value falls back to 14")
     page_html = page("/")
     ok("Recruitment Tracker" in page_html and "HR Team" in page_html and 'data-theme="dark"' in page_html and ">RT<" in page_html, "standard portal name, team name, theme and initials")
     ok(app_settings.initials("Recruitment Tracker") == "RT" and app_settings.initials("Acme") == "AC" and app_settings.initials("") == "RT", "initials of the portal name")

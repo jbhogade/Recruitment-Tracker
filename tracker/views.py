@@ -715,10 +715,13 @@ def settings_sql_backup(request):
         token = notices.stash(bad=[str(problem)])
     else:
         label = "compressed" if result["compressed"] else "uncompressed"
-        audit.record(request, "sql_backup", f"{result['path']} ({label})")
-        token = notices.stash(good=[
-            f"SQL Server backup saved ({label}, {documents.human_size(result['size'])}): {result['path']}"
-        ])
+        removed = result.get("removed") or []
+        audit.record(request, "sql_backup", f"{result['path']} ({label})"
+                     + (f"; removed {len(removed)} old .bak file(s)" if removed else ""))
+        message = f"SQL Server backup saved ({label}, {documents.human_size(result['size'])}): {result['path']}"
+        if removed:
+            message += f" Removed {len(removed)} old backup file(s); newest {result.get('keep', sql_backup.keep_count())} kept."
+        token = notices.stash(good=[message])
     return redirect(f"{reverse('tracker:settings')}?n={token}")
 #-------------- End of the code ------------------------------
 

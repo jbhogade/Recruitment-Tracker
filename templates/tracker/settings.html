@@ -110,7 +110,7 @@
                 <button type="submit" class="btn btn--small">Create SQL Server backup (.bak)</button>
                 <span class="s-sql-backup__status" role="status" hidden>Creating a compressed SQL Server backup...</span>
               </form>
-              <p class="field__hint">Saved on the server PC in <code>{{ data.sql_backup_folder }}</code> as <code>Recruitment-Tracker-V1-0-DDMMYYYY-HHMMSS.bak</code>. The folder must be writable by the SQL Server service account.</p>
+              <p class="field__hint">Saved on the server PC in <code>{{ data.sql_backup_folder }}</code> as <code>Recruitment-Tracker-V1-0-DDMMYYYY-HHMMSS.bak</code>. The folder must be writable by the SQL Server service account. Newest {{ data.sql_backup_keep }} portal backups are kept; older ones are removed after a new backup succeeds.</p>
             {% else %}
               <span class="s-small">Not available: the portal is not using SQL Server.</span>
             {% endif %}

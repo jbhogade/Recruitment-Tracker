@@ -281,6 +281,9 @@ MAX_IMPORT_ROWS = 2000     # most candidate rows accepted in one import file
 # Shown on the Settings page. Change it when you hand out a new version (and add a line to CHANGELOG.md).
 PORTAL_VERSION = "1.0"
 
+# SQL Server .bak files kept in RT-v1-SQL-DB-BACKUP/ (newest kept, older portal files removed).
+SQL_BACKUP_KEEP = 14
+
 # Candidate documents (CV, certificates...). Files are stored in data/documents/<Sr. No.>/
 MAX_DOCUMENT_MB = 10                  # biggest single document accepted
 MAX_FILES_PER_UPLOAD = 10             # documents that can be sent in one go

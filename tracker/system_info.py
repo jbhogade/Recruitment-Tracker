@@ -49,6 +49,7 @@ def data_overview():
         "sql": getattr(settings, "USE_SQL_STORAGE", False),
         "sql_backup_available": sql_backup.is_available(),
         "sql_backup_folder": str(sql_backup.backup_folder()),
+        "sql_backup_keep": sql_backup.keep_count(),
     }
 #-------------- End of the code ------------------------------
 
