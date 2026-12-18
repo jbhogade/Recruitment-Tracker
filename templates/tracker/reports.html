@@ -12,7 +12,7 @@
 <!-- ------------- Start Code for Print heading (visible only when printing) ----------------- -->
 <div class="print-only">
   <h2>{{ APP_NAME }} &ndash; {{ TEAM_NAME }}: recruitment report &ndash; {{ group_title|lower }}</h2>
-  <p>Period: {{ period_text }}{% if department %} &middot; Department: {{ department }}{% endif %}{% if source %} &middot; Source: {{ source }}{% endif %}</p>
+  <p>Period: {{ period_text }}{% if department %} &middot; Department: {{ department }}{% endif %}{% if office %} &middot; Office: {{ office }}{% endif %}{% if source %} &middot; Source: {{ source }}{% endif %}</p>
 </div>
 <!-- ------------- End of the code ------------------------------ -->
 
@@ -47,6 +47,13 @@
       </select>
     </div>
     <div>
+      <label for="r-office">Office / Location</label>
+      <select id="r-office" name="office" data-autosubmit>
+        <option value="">All</option>
+        {% for d in office_options %}<option value="{{ d }}"{% if d == office %} selected{% endif %}>{{ d }}</option>{% endfor %}
+      </select>
+    </div>
+    <div>
       <label for="r-source">Reference / Source</label>
       <select id="r-source" name="source" data-autosubmit>
         <option value="">All</option>
@@ -75,6 +82,42 @@
   <div class="r-stats__item"><strong>{% if all.selection_rate is None %}&ndash;{% else %}{{ all.selection_rate }}%{% endif %}</strong><span>Selection rate</span><small>of decided cases</small></div>
   <div class="r-stats__item"><strong>{% if all.join_rate is None %}&ndash;{% else %}{{ all.join_rate }}%{% endif %}</strong><span>Join rate</span><small>of selected</small></div>
 </section>
+<!-- ------------- End of the code ------------------------------ -->
+
+
+<!-- ------------- Start Code for Compared with the previous period ----------------- -->
+<!-- Same length of time just before the chosen period (same filters). Hidden for "All dates" and for a
+     custom range without both dates. A dash = no candidates to count. -->
+{% if comparison %}
+<section class="panel" aria-labelledby="compare-title">
+  <div class="panel__head">
+    <h2 id="compare-title" class="panel__title">Compared with the previous period</h2>
+    <span class="muted">{{ previous_text }} (same length of time before {{ period_text|lower }})</span>
+  </div>
+  <div class="table-wrap">
+    <table class="table r-table r-compare">
+      <thead>
+        <tr>
+          <th scope="col">Number</th>
+          <th scope="col" class="num">This period</th>
+          <th scope="col" class="num">Previous period</th>
+          <th scope="col" class="num">Change</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in comparison %}
+          <tr>
+            <th scope="row">{{ r.label }}</th>
+            <td class="num">{{ r.now }}</td>
+            <td class="num">{{ r.before }}</td>
+            <td class="num">{{ r.change }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
 <!-- ------------- End of the code ------------------------------ -->
 
 
@@ -125,7 +168,7 @@
   <div class="list-head">
     <div>
       <h2 id="table-title" class="panel__title">{{ group_title }}</h2>
-      <p class="muted">{{ period_text }}{% if department %} &middot; {{ department }}{% endif %}{% if source %} &middot; {{ source }}{% endif %}</p>
+      <p class="muted">{{ period_text }}{% if department %} &middot; {{ department }}{% endif %}{% if office %} &middot; {{ office }}{% endif %}{% if source %} &middot; {{ source }}{% endif %}</p>
     </div>
     <div class="toolbar no-print">
       <details class="menu">
@@ -191,6 +234,7 @@
   <h2 id="notes-title" class="panel__title">How the numbers are counted</h2>
   <ul>
     <li>The period and the report use the <strong>interview date</strong> of each candidate.</li>
+    <li>The <strong>previous period</strong> is the same length of time just before the chosen period (for example the month before for "This month") with the same department, office and source filters. It is not shown for "All dates" or for a custom range without both dates.</li>
     <li><strong>Interviewed</strong> = Interview Status Completed. <strong>No-show</strong> = Interview Status No Show.</li>
     <li><strong>Selected, Joined, Rejected, On hold, Pending</strong> = Final Status.</li>
     <li><strong>Selection rate</strong> = (Selected + Joined) &divide; (Selected + Joined + Rejected). <strong>Join rate</strong> = Joined &divide; (Selected + Joined). A dash means there is nothing to divide yet.</li>

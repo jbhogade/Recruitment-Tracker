@@ -6,6 +6,8 @@
 #        OptionValue      - dropdown choices added with (+) / Master Lists
 #        Document         - one row per candidate document (the file stays on disk)
 #        UserProfile      - role of a login account (Admin / HR / Viewer)
+#        LoginAttempt     - wrong passwords per username + IP (slows down guessing)
+#        AuditEntry       - who changed what, when, with the old / new values
 # ==========================================================================
 
 #-------------- Start Code for Imports -----------------
@@ -40,6 +42,7 @@ class Candidate(models.Model):
     name = models.CharField(max_length=100)
     education = models.CharField(max_length=60, blank=True, default="")
     department = models.CharField(max_length=50)
+    office = models.CharField(max_length=50, blank=True, default="")
     position = models.CharField(max_length=80)
     experience = models.CharField(max_length=20)
     contact = models.CharField(max_length=20)
@@ -56,7 +59,17 @@ class Candidate(models.Model):
 
     class Meta:
         ordering = ["sr_no"]
-        indexes = [models.Index(fields=["contact", "interview_date"])]
+        indexes = [
+            models.Index(fields=["contact", "interview_date"]),
+            models.Index(fields=["education"], name="tracker_cand_education_idx"),
+            models.Index(fields=["department"], name="tracker_cand_department_idx"),
+            models.Index(fields=["office"], name="tracker_cand_office_idx"),
+            models.Index(fields=["position"], name="tracker_cand_position_idx"),
+            models.Index(fields=["source"], name="tracker_cand_source_idx"),
+            models.Index(fields=["interviewer"], name="tracker_cand_interviewer_idx"),
+            models.Index(fields=["referred_by"], name="tracker_cand_referred_idx"),
+            models.Index(fields=["interview_date"], name="tracker_cand_date_idx"),
+        ]
 
     def __str__(self):
         return f"#{self.sr_no} {self.name}"
@@ -127,4 +140,69 @@ class UserProfile(models.Model):
 
     def __str__(self):
         return f"{self.user.get_username()}: {self.role}"
+#-------------- End of the code ------------------------------
+
+
+#-------------- Start Code for Failed sign-in table -----------------
+class LoginAttempt(models.Model):
+    """Wrong passwords for one username + IP address.
+    After LOGIN_MAX_ATTEMPTS wrong tries the pair is locked for LOGIN_LOCK_MINUTES,
+    so nobody can guess a password in a hurry. A successful sign-in removes the row."""
+
+    key = models.CharField(max_length=255, unique=True)
+    username = models.CharField(max_length=150)
+    ip = models.CharField(max_length=45)
+    failures = models.IntegerField(default=0)
+    first_failure_at = models.DateTimeField(default=timezone.now)
+    locked_until = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = "Login attempt"
+        verbose_name_plural = "Login attempts"
+        indexes = [models.Index(fields=["locked_until"], name="tracker_login_locked_idx")]
+
+    def __str__(self):
+        state = "locked" if self.locked_until else f"{self.failures} wrong"
+        return f"{self.username} @ {self.ip or '-'}: {state}"
+#-------------- End of the code ------------------------------
+
+
+#-------------- Start Code for Activity / audit table -----------------
+class AuditEntry(models.Model):
+    """One change made through the portal: who, what, when and the old / new values.
+    The login may later be removed, so the username and role are kept as text too."""
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                              related_name="audit_entries")
+    actor_name = models.CharField(max_length=150, blank=True, default="")
+    actor_role = models.CharField(max_length=20, blank=True, default="")
+    action = models.CharField(max_length=40)
+    sr_no = models.IntegerField(null=True, blank=True)
+    target = models.CharField(max_length=150, blank=True, default="")
+    summary = models.CharField(max_length=300)
+    changes = models.TextField(blank=True, default="")
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        verbose_name = "Audit entry"
+        verbose_name_plural = "Audit entries"
+        indexes = [
+            models.Index(fields=["created_at"], name="tracker_audit_created_idx"),
+            models.Index(fields=["action", "created_at"], name="tracker_audit_action_idx"),
+            models.Index(fields=["sr_no", "created_at"], name="tracker_audit_sr_idx"),
+        ]
+
+    def __str__(self):
+        return f"{self.created_at:%d %b %Y %H:%M} {self.actor_name}: {self.summary}"
+
+    @property
+    def action_label(self):
+        from .audit import label
+        return label(self.action)
+
+    @property
+    def role_label(self):
+        from .access import role_label
+        return role_label(self.actor_role) if self.actor_role else ""
 #-------------- End of the code ------------------------------

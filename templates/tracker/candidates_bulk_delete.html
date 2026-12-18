@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/forms.css' %}">
+<link rel="stylesheet" href="{% static 'css/detail.css' %}">
+{% endblock %}
+
+{% block content %}
+
+<!-- ------------- Start Code for Bulk delete confirmation ----------------- -->
+<!-- Nothing is deleted by opening this page. Only the red button (a POST with the security token) deletes. -->
+<section class="panel delete-box" aria-labelledby="delete-title">
+  <h2 id="delete-title" class="panel__title">Delete {{ people|length }} candidate{{ people|length|pluralize }}?</h2>
+  <p class="delete-box__warning" role="alert">
+    This permanently deletes the {{ people|length }} ticked candidate{{ people|length|pluralize }}
+    and all of their documents. It cannot be undone.
+  </p>
+
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr>
+          <th scope="col">Sr. No.</th>
+          <th scope="col">Candidate Name</th>
+          <th scope="col">Department</th>
+          <th scope="col">Position</th>
+          <th scope="col">Date of Interview</th>
+          <th scope="col">Documents</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for p in people %}
+          <tr>
+            <td class="num">{{ p.sr_no }}</td>
+            <th scope="row">{{ p.name }}</th>
+            <td>{{ p.department }}</td>
+            <td>{{ p.position }}</td>
+            <td>{{ p.interview_date|date:"d M Y" }}</td>
+            <td>{% if p.doc_count %}{{ p.doc_count }} file{{ p.doc_count|pluralize }}{% else %}&ndash;{% endif %}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <form method="post" action="{% url 'tracker:candidates_bulk' %}" class="form__actions">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="delete">
+    <input type="hidden" name="confirmed" value="1">
+    <input type="hidden" name="next" value="{{ next_url }}">
+    {% for sr_no in selected %}<input type="hidden" name="sel" value="{{ sr_no }}">{% endfor %}
+    <button type="submit" class="btn btn--danger-solid">Yes, delete {{ people|length }} candidate{{ people|length|pluralize }}</button>
+    <a class="btn btn--primary" href="{% url 'tracker:candidates' %}{{ next_url }}">No, keep them</a>
+  </form>
+</section>
+<!-- ------------- End of the code ------------------------------ -->
+
+{% endblock %}

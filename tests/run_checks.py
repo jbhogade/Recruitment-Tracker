@@ -91,7 +91,7 @@ def rows_on(html):
 
 def candidate_form(**changes):
     values = {"name": "Check Person", "contact": "9811100001", "experience": "Fresher", "department": "IT",
-              "position": "Developer", "interview_date": "2026-12-10", "expected_ctc": "2.5",
+              "office": "Pune", "position": "Developer", "interview_date": "2026-12-10", "expected_ctc": "2.5",
               "interview_status": "Scheduled", "final_status": "Pending", "education": "", "interviewer": "",
               "source": "", "referred_by": "", "remark": ""}
     values.update(changes)
@@ -115,7 +115,8 @@ def docx_bytes():
 def check_pages():
     fresh()
     urls = ["/", "/candidates/", "/candidates/add/", "/candidates/import/", "/interviews/", "/interviews/?view=calendar",
-            "/interviews/?range=all", "/departments/", "/departments/?tab=education", "/reports/", "/reports/?group=month_year",
+            "/interviews/?range=all", "/departments/", "/departments/?tab=education", "/departments/?tab=offices",
+            "/reports/", "/reports/?group=month_year", "/reports/?group=office",
             "/candidates/1/", "/candidates/1/edit/", "/candidates/1/delete/", "/candidates/export/?format=csv",
             "/candidates/export/?format=xlsx", "/candidates/export/?format=xls", "/candidates/template/?format=xlsx"]
     for url in urls:
@@ -137,6 +138,8 @@ def check_candidates():
     person = [p for p in ds.get_candidates() if p["name"] == "Check Person"][0]
     ok(person["contact"] == "98111 00001" and person["source"] == "Not specified" and person["interviewer"] == "Not assigned", "values cleaned, blanks get defaults")
     ok(person["sr_no"] == 35 and person["month_year"] == "Dec 2026", "Sr. No. 35 and Month & Year are automatic")
+    ok(person["office"] == "Pune", "Office / Location is saved after Department")
+    ok(set(["Solapur", "Pune", "Mumbai HO", "Virar"]) <= set(ds.option_lists()["office"]), "the four offices are offered in the dropdown")
     for bad, why in [({"name": ""}, "empty name"), ({"contact": "123"}, "bad phone"), ({"interview_date": "31/02/2026"}, "bad date"),
                      ({"expected_ctc": "-1"}, "bad CTC"), ({"experience": ""}, "no experience")]:
         response = post("/candidates/add/", candidate_form(**{"contact": "9811100002", **bad}))
@@ -156,10 +159,11 @@ def check_candidates():
     ok(r["Location"].startswith("/candidates/add/?n=") and "Candidate added" in follow(r), "Save and add another opens an empty form with a message")
     # edit
     sr = person["sr_no"]
-    form = candidate_form(name="Check Person Edited", department="HR", expected_ctc="3.25", version=ds.record_version(sr))
+    form = candidate_form(name="Check Person Edited", department="HR", office="Virar", expected_ctc="3.25", version=ds.record_version(sr))
     r = post(f"/candidates/{sr}/edit/", form)
     now = ds.get_candidate(sr)
-    ok(r.status_code == 302 and now["name"] == "Check Person Edited" and now["department"] == "HR" and now["expected_ctc"] == 3.25, "edit saves the changes")
+    ok(r.status_code == 302 and now["name"] == "Check Person Edited" and now["department"] == "HR"
+       and now["office"] == "Virar" and now["expected_ctc"] == 3.25, "edit saves the changes, including Office")
     stale = candidate_form(name="Stale Edit", version=form["version"])
     r = post(f"/candidates/{sr}/edit/", stale)
     ok(r.status_code == 200 and "Somebody changed this candidate" in r.content.decode() and ds.get_candidate(sr)["name"] == "Check Person Edited", "edit with an old version is refused (nothing overwritten)")
@@ -186,6 +190,7 @@ def check_list():
     ok(rows_on(page("/candidates/?per_page=100")) == 34 and rows_on(page("/candidates/?per_page=7")) == 15, "rows per page: 100 works, invalid falls back to 15")
     ok(rows_on(page("/candidates/?q=Aarav")) == 1, "search by name")
     ok(rows_on(page("/candidates/?department=IT&per_page=100")) == sum(p["department"] == "IT" for p in people), "department filter")
+    ok(rows_on(page("/candidates/?office=Pune&per_page=100")) == sum(p["office"] == "Pune" for p in people), "office filter")
     ok(rows_on(page("/candidates/?position=Sales%20Executive&per_page=100")) == sum(p["position"] == "Sales Executive" for p in people), "position filter")
     html = page("/candidates/?sort=expected_ctc&dir=desc&per_page=100")
     values = [float(v) for v in re.findall(r'class="num">(\d+\.?\d*)</td>', html)][:5]
@@ -204,6 +209,41 @@ def check_list():
         post("/candidates/1/status/", {"field": field, "value": value})
     ok(ds.get_candidate(1) == before, "only the two statuses can be changed this way")
     ok("evil" not in post("/candidates/1/status/", {"field": "final_status", "value": "Joined", "next": "http://evil.com/"})["Location"], "no redirect to another website")
+    # bulk actions
+    ok('name="sel"' in html and "data-bulk-form" in html and "Set interview status" in html
+       and "Delete selected" in html and "bulk__all" in html, "Candidates list has tick boxes and bulk actions")
+    ticked = page("/candidates/?sel=1&sel=3")
+    ok(ticked.count('name="sel"') == 15 and ticked.count(" checked>") == 2
+       and 'value="2"' in ticked, "ticked rows stay ticked after a reload")
+    response = post("/candidates/bulk/", {"action": "final_status", "final_status": "Selected",
+                                          "sel": ["1", "2"], "next": "/candidates/?department=IT"})
+    ok(ds.get_candidate(1)["final_status"] == "Selected" and ds.get_candidate(2)["final_status"] == "Selected"
+       and ds.get_candidate(3)["final_status"] != "Selected", "bulk status change updates every ticked candidate only")
+    ok(response["Location"].startswith("/candidates/?department=IT&n=")
+       and "Bulk update" in follow(response), "bulk status change returns to the same filtered list with a message")
+    response = post("/candidates/bulk/", {"action": "interview_status", "interview_status": "Completed",
+                                          "sel": ["1"], "next": "/candidates/"})
+    ok(ds.get_candidate(1)["interview_status"] == "Completed" and ds.get_candidate(1)["final_status"] == "Selected",
+       "bulk interview status changes only the interview status")
+    r = post("/candidates/bulk/", {"action": "final_status", "final_status": "Selected", "sel": ["1"]})
+    ok("already Selected" in follow(r), "a bulk change with no difference says so")
+    r = post("/candidates/bulk/", {"action": "final_status", "final_status": "Hired", "sel": ["1"]})
+    ok(ds.get_candidate(1)["final_status"] == "Selected" and "not allowed" in follow(r), "a bulk status outside the list is refused")
+    r = post("/candidates/bulk/", {"action": "final_status", "final_status": "Joined", "sel": []})
+    ok("Tick at least one candidate" in follow(r) and ds.get_candidate(1)["final_status"] == "Selected",
+       "a bulk change with nothing ticked changes nothing")
+    r = post("/candidates/bulk/", {"action": "delete", "sel": ["1", "2"], "next": "/candidates/?q=zz"})
+    ok(r.status_code == 200 and "Delete 2 candidates?" in r.content.decode() and ds.get_candidate(1) is not None
+       and ds.get_candidate(2) is not None, "bulk delete asks for confirmation in the browser first")
+    documents.add_document(1, "CV / Resume", "cv", Upload("cv.pdf", PDF))
+    data = {"action": "delete", "confirmed": "1", "sel": ["1", "2"], "next": "/candidates/?q=zz"}
+    r = post("/candidates/bulk/", data)
+    ok(ds.get_candidate(1) is None and ds.get_candidate(2) is None and ds.get_candidate(3) is not None
+       and "Deleted 2 candidates." in follow(r) and r["Location"].startswith("/candidates/?q=zz&n="),
+       "confirmed bulk delete removes the ticked candidates, their documents and returns to the list")
+    ok(Client(enforce_csrf_checks=True).post("/candidates/bulk/", data, **HOST).status_code == 403,
+       "bulk delete without security token is refused")
+    ok(get("/candidates/bulk/").status_code == 405, "bulk actions only accept a form post")
 #-------------- End of the code ------------------------------
 
 
@@ -214,16 +254,17 @@ def check_files():
     for fmt, mime in (("csv", "text/csv"), ("xlsx", "spreadsheetml"), ("xls", "ms-excel")):
         response = get(f"/candidates/export/?format={fmt}")
         headings, rows = read_table(response.content, "x." + fmt)
-        ok(mime in response["Content-Type"] and len(rows) == total and len(headings) == 16, f"export {fmt}: {len(rows)} rows, 16 columns")
+        ok(mime in response["Content-Type"] and len(rows) == total and len(headings) == 17, f"export {fmt}: {len(rows)} rows, 17 columns")
         template = get(f"/candidates/template/?format={fmt}")
         headings, rows = read_table(template.content, "t." + fmt)
-        ok(len(headings) == 16 and rows == [], f"template {fmt}: headings only")
+        ok(len(headings) == 17 and headings.index("Office / Location") == headings.index("Department") + 1
+           and rows == [], f"template {fmt}: headings only, Office after Department")
         again = post("/candidates/import/", {"file": Upload("e." + fmt, response.content)})
         ok(f"{total} cannot be imported" in again.content.decode() and "Already saved" in again.content.decode(), f"re-importing the {fmt} export finds every row already saved")
-    headings = ["Candidate Name", "Department", "Position", "Fresher / Experienced", "Contact No.", "Date of Interview", "Expected CTC"]
-    rows = [["Good One", "IT", "Dev", "fresher", "9870000001", "01-Nov-2026", "3.5 LPA"],
-            ["Bad Phone", "IT", "Dev", "Fresher", "123", "02-Nov-2026", "2"],
-            ["Good Two", "HR", "Recruiter", "Exp", "+91 9870000002", "03/11/2026", "2,5"]]
+    headings = ["Candidate Name", "Department", "Office / Location", "Position", "Fresher / Experienced", "Contact No.", "Date of Interview", "Expected CTC"]
+    rows = [["Good One", "IT", "Pune", "Dev", "fresher", "9870000001", "01-Nov-2026", "3.5 LPA"],
+            ["Bad Phone", "IT", "", "Dev", "Fresher", "123", "02-Nov-2026", "2"],
+            ["Good Two", "HR", "Virar", "Recruiter", "Exp", "+91 9870000002", "03/11/2026", "2,5"]]
     for fmt in ("csv", "xlsx", "xls"):
         fresh()
         result = post("/candidates/import/", {"file": Upload("n." + fmt, write_table(fmt, headings, rows))}).content.decode()
@@ -232,7 +273,8 @@ def check_files():
         ok(len(ds.get_candidates()) == 34, f"import {fmt}: nothing saved at the preview step")
         post("/candidates/import/confirm/", {"token": token.group(1)})
         added = {p["name"]: p for p in ds.get_candidates()}
-        ok(len(ds.get_candidates()) == 36 and added["Good One"]["expected_ctc"] == 3.5 and added["Good Two"]["expected_ctc"] == 2.5, f"import {fmt}: confirmed rows saved, CTC read as 3.5 and 2.5")
+        ok(len(ds.get_candidates()) == 36 and added["Good One"]["expected_ctc"] == 3.5 and added["Good Two"]["expected_ctc"] == 2.5
+           and added["Good One"]["office"] == "Pune" and added["Good Two"]["office"] == "Virar", f"import {fmt}: confirmed rows saved with Office")
     for name, data in [("a.txt", b"hello"), ("a.csv", b""), ("fake.xlsx", b"not excel"), ("m.csv", b"Name,Phone\nA,9811100009\n")]:
         text = post("/candidates/import/", {"file": Upload(name, data)}).content.decode()
         ok("notice--error" in text and "ready to import" not in text.split("notice--error")[0], f"bad file refused with a clear message: {name}")
@@ -252,7 +294,7 @@ def check_unicode():
     ok(rows_on(page("/candidates/?q=" + "पाटील")) == 1, "search finds Devanagari text")
     for fmt in ("csv", "xlsx", "xls"):
         headings, rows = read_table(get(f"/candidates/export/?format={fmt}&q=पाटील").content, "x." + fmt)
-        ok(len(rows) == 1 and rows[0][1][1] == name and rows[0][1][13] == remark, f"Devanagari survives {fmt} export")
+        ok(len(rows) == 1 and rows[0][1][1] == name and rows[0][1][14] == remark, f"Devanagari survives {fmt} export")
     sr = [p for p in ds.get_candidates() if p["name"] == name][0]["sr_no"]
     documents.add_document(sr, "CV / Resume", "", Upload("प्रिया_बायोडेटा.pdf", PDF))
     record = documents.list_documents(sr)[0]
@@ -293,6 +335,79 @@ def check_documents():
     settings.MAX_DOCUMENT_MB = 0.0001
     ok("larger than" in documents.check_file(Upload("big.pdf", PDF))[1], "size limit enforced")
     settings.MAX_DOCUMENT_MB = 10
+    _check_antivirus()
+#-------------- End of the code ------------------------------
+
+
+#-------------- Start Code for Optional virus scan (fake scanner script) -----------------
+def _check_antivirus():
+    from tracker import antivirus
+    fresh()
+    script = str(PROJECT / "tests" / "fake_av.sh")
+    ok(not antivirus.enabled() and antivirus.scan_file(TEMP / "x.pdf")[0] == "skipped",
+       "virus scan is off by default (no RT_AV_SCAN_CMD)")
+    with override_settings(AV_SCAN_CMD=f"{script} --scan", AV_SCAN_TIMEOUT=5):
+        state = antivirus.state()
+        ok(antivirus.enabled() and "On - fake_av.sh" in state["text"] and "--scan" in state["command"]
+           and state["timeout"] == 5 and not state["fail_open"], "Settings facts show the scanner state")
+        ok(antivirus.scan_file(TEMP / "clean.pdf", "clean.pdf") == ("clean", ""), "scanner exit 0 = clean")
+        status, detail = antivirus.scan_file(TEMP / "infected.pdf", "infected.pdf")
+        ok(status == "infected" and "found" in detail.lower(), "scanner exit 1 = infected")
+        status, detail = antivirus.scan_file(TEMP / "error.pdf", "error.pdf")
+        ok(status == "error" and "database missing" in detail, "scanner exit 2 = scanner error")
+        ok(antivirus.detects_threat("Threat detected: Eicar") and not antivirus.detects_threat("No viruses found"),
+           "detection words are recognised but 'no viruses found' is clean")
+        ok("Virus scan" in page("/settings/") and "fake_av.sh" in page("/settings/"),
+           "Settings page shows whether the scanner is on and its command")
+        fresh()
+        ds.get_candidates()
+        good = {"doc_type_0": "CV / Resume", "doc_file_0": Upload("clean.pdf", PDF)}
+        r = post("/candidates/1/documents/upload/", good)
+        text = follow(r)
+        ok("Document saved" in text and len(documents.list_documents(1)) == 1, "clean file is saved")
+        infected = Upload("infected.pdf", PDF)
+        r = post("/candidates/1/documents/upload/", {"doc_type_0": "CV / Resume", "doc_file_0": infected})
+        text = follow(r)
+        folder = TEMP / "documents" / "000001"
+        ok("antivirus scanner found a threat" in text and "was not saved" in text
+           and len(documents.list_documents(1)) == 1 and not any("infected" in f.name for f in folder.glob("*"))
+           and not list((TEMP / "tmp").glob("scan_*.part")),
+           "infected file is refused with a reason, not saved and the temporary copy is removed")
+        r = post("/candidates/1/documents/upload/", {"doc_type_0": "CV / Resume", "doc_file_0": Upload("error.pdf", PDF)})
+        text = follow(r)
+        ok("could not check it" in text and len(documents.list_documents(1)) == 1,
+           "scanner error refuses the file (no silent accept)")
+        r = post("/candidates/1/documents/upload/", {"doc_type_0": "CV / Resume", "doc_file_0": Upload("clean2.pdf", PDF),
+                                                     "doc_type_1": "Other", "doc_file_1": Upload("error.pdf", PDF)})
+        text = follow(r)
+        ok("Document saved: CV / Resume - clean2" in text and "could not check it" in text
+           and len(documents.list_documents(1)) == 2, "a good row is saved while the next refused row is reported")
+    with override_settings(AV_SCAN_CMD=f"{script} --scan", AV_SCAN_TIMEOUT=5, AV_FAIL_OPEN=True):
+        fresh()
+        ds.get_candidates()
+        r = post("/candidates/1/documents/upload/", {"doc_type_0": "CV / Resume", "doc_file_0": Upload("error.pdf", PDF)})
+        ok("Document saved" in follow(r) and len(documents.list_documents(1)) == 1,
+           "RT_AV_FAIL_OPEN=1 lets the file through when the scanner fails")
+        r = post("/candidates/1/documents/upload/", {"doc_type_0": "CV / Resume", "doc_file_0": Upload("infected.pdf", PDF)})
+        ok("found a threat" in follow(r), "RT_AV_FAIL_OPEN=1 still refuses an infected file")
+    with override_settings(AV_SCAN_CMD=f"{script} --scan", AV_SCAN_TIMEOUT=5):
+        fresh()
+        ds.get_candidates()
+        r = post("/candidates/add/", candidate_form(contact="9811100099", doc_type_0="CV / Resume",
+                                                    doc_file_0=Upload("infected.pdf", PDF)))
+        text = follow(r)
+        saved = ds.get_candidates()[-1]
+        ok(saved["name"] == "Check Person" and f"/candidates/{saved['sr_no']}/" in r["Location"]
+           and "antivirus scanner found a threat" in text and len(documents.list_documents(saved["sr_no"])) == 0,
+           "infected file on the Add form is refused while the candidate is saved")
+    with override_settings(AV_SCAN_CMD=str(PROJECT / "tests" / "missing_scanner"), AV_SCAN_TIMEOUT=5):
+        status, detail = antivirus.scan_file(TEMP / "ok.pdf")
+        ok(status == "error" and "could not be started" in detail, "a missing scanner program is an error")
+        fresh()
+        ds.get_candidates()
+        r = post("/candidates/1/documents/upload/", {"doc_type_0": "CV / Resume", "doc_file_0": Upload("clean.pdf", PDF)})
+        ok("could not check it" in follow(r) and len(documents.list_documents(1)) == 0,
+           "a missing scanner refuses uploads when scanning is switched on")
 #-------------- End of the code ------------------------------
 
 
@@ -303,7 +418,7 @@ def check_masters():
     ok(r.json() == {"ok": True, "value": "B.C.A.", "existing": False}, "(+) adds a new Education")
     ok(post("/candidates/options/add/", {"field": "education", "value": "bca"}).json()["existing"], "(+) recognises another spelling of an existing value")
     ok(post("/candidates/options/add/", {"field": "nofield", "value": "x"}).status_code == 400, "(+) refuses an unknown list")
-    for tab in ("departments", "education", "sources", "interviewers", "employees"):
+    for tab in ("departments", "education", "offices", "sources", "interviewers", "employees"):
         ok(get(f"/departments/?tab={tab}").status_code == 200, f"Master Lists tab opens: {tab}")
     n_it = sum(p["department"] == "IT" for p in ds.get_candidates())
     post("/departments/department/rename/", {"old": "IT", "new": "Information Technology"})
@@ -322,6 +437,17 @@ def check_masters():
         post(f"/departments/source/{action}/", data)
     ok([dict(p) for p in ds.get_candidates()] == before, "the source Employee Referral is protected")
     ok(get("/departments/?sort=most&show=unused").status_code == 200 and "Unused" in page("/departments/?tab=education&sort=fewest"), "sort and show choices work")
+    post("/departments/office/add/", {"name": "Nashik"})
+    ok("Nashik" in ds.option_lists()["office"], "add an Office choice")
+    post("/departments/office/rename/", {"old": "Nashik", "new": "Nashik City"})
+    ok("Nashik City" in ds.option_lists()["office"] and "Nashik" not in ds.option_lists()["office"], "rename an Office choice")
+    ok("deleted" in follow(post("/departments/office/delete/", {"old": "Nashik City"})), "delete an unused Office choice")
+    ok(ds.option_extras("office") == [] and ds.option_lists()["office"].count("Solapur") == 1,
+       "starting offices are offered but not counted as names added with +")
+    post("/departments/office/rename/", {"old": "Solapur", "new": "Solapur HQ"})
+    ok("Solapur HQ" in ds.option_lists()["office"] and "Solapur" not in ds.option_lists()["office"],
+       "a starting Office can be renamed and stays renamed")
+    post("/departments/office/rename/", {"old": "Solapur HQ", "new": "Solapur"})
     ok(Client(enforce_csrf_checks=True).post("/departments/department/rename/", {"old": "HR", "new": "H"}, **HOST).status_code == 403, "changes need a security token")
 #-------------- End of the code ------------------------------
 
@@ -391,6 +517,38 @@ def check_reports():
     ok(count({"period": "year"}) == within(date(today.year, 1, 1), date(today.year, 12, 31)), "period: this year")
     lo, hi = sorted(p["interview_date"] for p in people)[8], sorted(p["interview_date"] for p in people)[19]
     ok(count({"period": "custom", "date_from": lo.isoformat(), "date_to": hi.isoformat()}) == within(lo, hi), "period: custom dates, both ends included")
+    ok(count({"office": "Pune"}) == sum(p["office"] == "Pune" for p in people), "office filter counts only that office")
+    # previous period comparison
+    fixed = date(2026, 12, 18)
+    for period, expected in (("month", (date(2026, 10, 31), date(2026, 11, 30))),
+                             ("last_month", (date(2026, 10, 2), date(2026, 10, 31))),
+                             ("last30", (date(2026, 10, 18), date(2026, 11, 17))),
+                             ("quarter", (date(2026, 7, 1), date(2026, 9, 30))),
+                             ("year", (date(2025, 1, 1), date(2025, 12, 31)))):
+        prev = report_logic.previous_range(period, fixed)
+        ok(prev is not None and (prev[0], prev[1]) == expected, f"previous period for {period} ends the day before the period starts and has the same length")
+    week = report_logic.previous_range("custom", fixed, "2026-12-08", "2026-12-14")
+    ok(week is not None and (week[0], week[1]) == (date(2026, 12, 1), date(2026, 12, 7)),
+       "previous period for custom dates is the same number of days just before")
+    ok(report_logic.previous_range("all", fixed) is None
+       and report_logic.previous_range("custom", fixed, "2026-12-08", "") is None
+       and report_logic.previous_range("custom", fixed, "2026-12-14", "2026-12-08") is None,
+       "no previous period for All dates or an incomplete / reversed custom range")
+    compared = report_logic.build_reports_context({"period": "month"}, today)["comparison"]
+    ok(len(compared) == 8 and compared[0]["label"] == "Candidates"
+       and compared[0]["now"] == str(report_logic.report_data({"period": "month"}, today)["all"]["candidates"])
+       and compared[0]["change"].startswith(("+", "-", "0")),
+       "comparison panel has the 8 key numbers and this period matches the key numbers")
+    real_today = report_logic.report_data({"period": "month"}, date(2026, 12, 18))
+    ok(real_today["previous"] is not None and real_today["previous_text"].startswith("31 Oct 2026 to 30 Nov 2026"),
+       "previous period for This month on 18 Dec 2026 is 31 Oct to 30 Nov (same length)")
+    ok('id="compare-title"' in page("/reports/?period=month")
+       and 'id="compare-title"' not in page("/reports/?period=all")
+       and 'id="compare-title"' not in page("/reports/?period=custom"),
+       "comparison is shown for a real period and hidden for All dates / incomplete custom range")
+    months_now = report_logic.report_data({"period": "month", "date_from": "", "date_to": ""}, date(2026, 12, 18))
+    prev_people = [p for p in people if date(2026, 10, 31) <= p["interview_date"] <= date(2026, 11, 30)]
+    ok(months_now["previous"]["candidates"] == len(prev_people), "previous period counts candidates from that earlier range")
     ok(report_logic.report_data({"period": "custom", "date_from": hi.isoformat(), "date_to": lo.isoformat()}, today)["period_error"] != "", "from after to -> message")
     ok(get("/reports/?group=zz&period=zz&date_from=x&department=Nope").status_code == 200, "garbage in the address -> no crash")
     ok("No candidates in this period" in page("/reports/?department=Nope"), "empty result shows a friendly message")
@@ -407,6 +565,8 @@ def check_reports():
         headings, rows = read_table(get(f"/reports/export/?format={fmt}&group=department&sort=joined&dir=desc").content, "r." + fmt)
         joined = [float(r[1][5]) for r in rows[:-1]]
         ok(headings[0] == "Department" and rows[-1][1][0] == "Total" and joined == sorted(joined, reverse=True), f"export {fmt}: follows the screen sort, Total row last")
+        office_headings, _ = read_table(get(f"/reports/export/?format={fmt}&group=office").content, "o." + fmt)
+        ok(office_headings[0] == "Office / Location", f"export {fmt}: By office uses the Office heading")
     ds.update_candidate(1, {"department": "<script>alert(1)</script>"})
     ok("<script>alert(1)" not in page("/reports/") and "&lt;script&gt;" in page("/reports/"), "markup in a name is escaped")
     ds.update_candidate(1, {"department": "IT"})
@@ -462,6 +622,26 @@ def check_settings():
     ok("BACKUP DATABASE [RecruitmentTracker-v1-0]" in sql and "WITH COMPRESSION, CHECKSUM" in sql and "INIT" not in sql, "SQL backup command is compressed and never overwrites")
     ok(sql_backup.backup_sql("a]b", "'c'") == "BACKUP DATABASE [a]]b] TO DISK = N'''c''' WITH COMPRESSION, CHECKSUM, STATS = 10;", "SQL backup command quotes names and paths safely")
     ok(sql_backup.backup_folder().name == "RT-v1-SQL-DB-BACKUP" and sql_backup.backup_folder().parent == Path(PROJECT), "SQL backup folder sits at the project root")
+
+    # --- .bak retention (keep newest N portal backups, never other files) ---
+    import tempfile as _tempfile
+    tmp = Path(_tempfile.mkdtemp(prefix="rt_bak_keep_"))
+    earlier = [datetime(2026, 12, 1, 9, 0, 0) + timedelta(seconds=n) for n in range(5)]
+    for moment in earlier:
+        (tmp / sql_backup.backup_file_name(moment)).write_bytes(b"BAK")
+    (tmp / "Notes.txt").write_text("keep me", encoding="utf-8")
+    (tmp / "Other-backup.bak").write_bytes(b"other")
+    removed = sql_backup.prune_old(tmp, keep=2)
+    remaining = sorted(p.name for p in tmp.glob("*.bak"))
+    ok(sorted(p.name for p in removed) == sorted(sql_backup.backup_file_name(m) for m in earlier[:3])
+          and remaining == sorted([sql_backup.backup_file_name(m) for m in earlier[3:]] + ["Other-backup.bak"])
+          and (tmp / "Notes.txt").exists(),
+          "prune_old keeps the newest .bak files and leaves other files alone")
+    ok(sql_backup.keep_count() == 14 and sql_backup.old_backups(tmp, keep=14) == []
+          and sql_backup.prune_old(tmp, keep=14) == [],
+          "default retention keeps up to 14 portal .bak files")
+    with override_settings(SQL_BACKUP_KEEP=0):
+        ok(sql_backup.keep_count() == sql_backup.DEFAULT_KEEP, "an invalid retention value falls back to 14")
     page_html = page("/")
     ok("Recruitment Tracker" in page_html and "HR Team" in page_html and 'data-theme="dark"' in page_html and ">RT<" in page_html, "standard portal name, team name, theme and initials")
     ok(app_settings.initials("Recruitment Tracker") == "RT" and app_settings.initials("Acme") == "AC" and app_settings.initials("") == "RT", "initials of the portal name")
@@ -565,6 +745,14 @@ def check_tools():
     result = run("restore_backup.py", answer="1\n")
     ok("Restored" in result.stdout and len(ds.get_candidates()) == 34 and (TEMP / "candidates.json.damaged").exists(), "restore_backup.py brings back the deleted candidate and keeps the replaced file")
     ok("Cancelled" in run("restore_backup.py", answer="\n").stdout and len(ds.get_candidates()) == 34, "restore_backup.py: pressing Enter cancels")
+    doc_list = TEMP / "documents.json"
+    saved_docs = json.loads(doc_list.read_text(encoding="utf-8"))
+    doc_list.write_text(json.dumps(saved_docs + [{"id": "ffffffffffffffff", "sr_no": 999,
+                                                  "doc_type": "Other", "title": "Orphan"}]), encoding="utf-8")
+    result = run("restore_backup.py", answer="1\n")
+    listing = {item.get("sr_no") for item in json.loads(doc_list.read_text(encoding="utf-8"))}
+    ok("document-list row(s) of missing candidates were removed" in result.stdout and 999 not in listing and 1 in listing,
+       "restore_backup.py removes document-list rows of candidates that are not in the restored file")
     ok("Cancelled" in run("reset_demo_data.py", answer="no\n").stdout and (TEMP / "candidates.json").exists(), "reset_demo_data.py: anything but YES cancels")
     post("/settings/save/", {"portal_name": "Temp", "team_name": "T", "default_theme": "dark", "rows_per_page": "15"})
     result = run("reset_demo_data.py", answer="YES\n")
@@ -658,6 +846,12 @@ def check_security():
     ok(len(settings.SECRET_KEY) >= 50 and "dev-only" not in settings.SECRET_KEY,
        "SECRET_KEY is long and random (RT_SECRET_KEY or a saved random key)")
     ok(settings.CSRF_COOKIE_HTTPONLY is True, "the CSRF cookie is HttpOnly")
+
+    import logging
+    logging.getLogger("tracker.checks").warning("self-check log line")
+    log_file = TEMP / "logs" / "portal.log"
+    ok(log_file.exists() and "self-check log line" in log_file.read_text(encoding="utf-8"),
+       "warnings are written to logs/portal.log in the data folder")
 
     # A damaged one-time message file must not crash the page.
     notice = TEMP / "notices" / ("a" * 32 + ".json")

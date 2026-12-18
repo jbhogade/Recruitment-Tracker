@@ -15,6 +15,20 @@ python tools/changelog_add.py Added "Candidates page created"
 |---|---|
 
 <!-- NEW ENTRIES GO BELOW THIS LINE (newest first) -->
+- **2026-12-18 12:02** | **Added** | Optional virus scan hook: RT_AV_SCAN_CMD, RT_AV_SCAN_TIMEOUT, RT_AV_FAIL_OPEN; Settings shows scanner state; infected refusals audited and logged
+- **2026-12-18 11:59** | **Added** | Optional virus scan hook for uploaded documents: RT_AV_SCAN_CMD runs set scanner before attach, exit 0 clean / 1 or detection text infected / other error refused unless RT_AV_FAIL_OPEN=1, RT_AV_SCAN_TIMEOUT 5-120 (default 30), Settings shows state, infected refusals audited and logged, tests/fake_av.sh
+- **2026-12-18 11:46** | **Added** | Reports: Compared with the previous period panel (same length of time just before the chosen period, same filters) showing eight key numbers with change; hidden for All dates and incomplete custom ranges
+- **2026-12-18 11:39** | **Added** | Candidates list bulk actions: tick boxes, select all on this page, bulk Interview / Final status change (Admin / HR), bulk delete with confirmation page (Admin only), tests and docs
+- **2026-12-18 11:08** | **Added** | SQL Server .bak retention: keep the newest 14 backups (SQL_BACKUP_KEEP), remove older portal .bak files after a successful backup, report removed count
+- **2026-12-18 10:44** | **Changed** | Snapshot v2 + atomic restore_snapshot(): keeps next Sr. No., dropdown values and document rows; restore tool asks YES and reports skipped files; JSON fallback prunes orphan document-list rows
+- **2026-12-18 10:44** | **Added** | Database indexes on Candidate list / filter columns and AuditEntry time (migration 0007)
+- **2026-12-15 12:36** | **Added** | Office / Location field (optional, after Department): shared four-office dropdown with + button, on Add / Edit / details, Candidates search + filter + column, Import / Export / Template, Reports By office + filter, Master Lists > Offices and the change history
+- **2026-12-15 07:33** | **Added** | Activity trail: Admin-only /activity/ page and candidate Change history, recording who changed candidates, documents, master lists, settings, logins and backups with old / new values.
+- **2026-12-15 07:15** | **Changed** | Sign-in page logs signed-in, wrong password and locked events (username + IP, never the password); auth self-check now 79 checks
+- **2026-12-15 07:15** | **Added** | Portal log in the data folder: logs/portal.log (5 MB, 5 old files) keeps errors and sign-in warnings when friendly error pages hide the detail
+- **2026-12-15 07:08** | **Changed** | Self-check is now 265 checks (auth section 78); login page shows the remaining wait when locked
+- **2026-12-15 07:08** | **Added** | Sessions end after 8 hours (RT_SESSION_HOURS, 1-168) or when the browser is closed
+- **2026-12-15 07:08** | **Added** | Wrong-password lock: 5 tries per username + IP then a 15 minute wait (LoginAttempt table; other accounts unaffected; a correct sign-in clears it)
 - **2026-12-14 12:07** | **Changed** | Self-check is now 258 checks (auth section 69)
 - **2026-12-14 12:07** | **Fixed** | Settings page now shows problem messages (not only success messages), so a failed SQL Server backup explains the reason
 - **2026-12-14 12:07** | **Added** | Settings: Admin-only 'Create SQL Server backup (.bak)' writes a compressed backup to RT-v1-SQL-DB-BACKUP/ (SQL Server does the backup; hidden when not using SQL Server)

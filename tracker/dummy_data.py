@@ -25,6 +25,7 @@ INTERVIEWERS = [
 
 # Fake employee names used for demo candidates whose source is "Employee Referral".
 REFERRERS = ["Anil Pawar", "Kiran Jagdale", "Sunita More", "Rajesh Thakur"]
+OFFICES = ["Solapur", "Pune", "Mumbai HO", "Virar"]
 #-------------- End of the code ------------------------------
 
 
@@ -79,7 +80,7 @@ def get_candidates(today=None):
     """Return the dummy candidates as a list of dictionaries (one per Excel row).
 
     The keys match the HR Excel columns, converted to simple names:
-      sr_no, name, education, department, position, experience, contact,
+      sr_no, name, education, department, office, position, experience, contact,
       interview_date, interview_status, interviewer, source, referred_by, month_year,
       remark, final_status, expected_ctc
     """
@@ -99,6 +100,7 @@ def get_candidates(today=None):
             "name": name,
             "education": education,
             "department": department,
+            "office": OFFICES[(index - 1) % len(OFFICES)],   # spread the demo people over the four offices
             "position": position,
             "experience": experience,                       # Fresher / Experienced
             "contact": f"90000 {index:05d}",                # fake phone number

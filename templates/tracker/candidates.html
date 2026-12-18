@@ -70,7 +70,7 @@
 <!-- ------------- End of the code ------------------------------ -->
 
 
-<!-- ------------- Start Code for Candidates table (all 15 Excel columns) ----------------- -->
+<!-- ------------- Start Code for Candidates table (Excel columns + Office and Documents) ----------------- -->
 <!-- Column order comes from LIST_COLUMNS in tracker/services.py.
      The first two columns stay in place while scrolling sideways. -->
 <section class="panel panel--flush" aria-labelledby="list-title">
@@ -114,10 +114,48 @@
     <!-- ------------- End of the code ------------------------------ -->
   </div>
 
+  <!-- Bulk actions form wraps the table only: ticked rows are sent to tracker/views.py -> candidates_bulk.
+       Without JavaScript the boxes and action buttons still work; the header "select all" needs JavaScript.
+       A Viewer (can_edit false) gets no form at all. -->
+  {% if can_edit %}<form method="post" action="{% url 'tracker:candidates_bulk' %}" data-bulk-form>
+  {% csrf_token %}
+  <input type="hidden" name="next" value="{{ here }}">
+  <input type="hidden" name="confirmed" value="">{% endif %}
+
+  {% if can_edit and rows %}
+  <!-- ------------- Start Code for Bulk actions bar ----------------- -->
+  <div class="bulk" data-bulk-bar>
+    <span class="bulk__count" data-bulk-count aria-live="polite">Tick rows to change them together</span>
+    <div class="bulk__group">
+      <label for="bulk-interview-status" class="bulk__label">Interview status</label>
+      <select id="bulk-interview-status" name="interview_status" data-bulk-field>
+        {% for st in interview_statuses %}<option value="{{ st }}">{{ st }}</option>{% endfor %}
+      </select>
+      <button type="submit" class="btn btn--small" name="action" value="interview_status" data-bulk-action>Set interview status</button>
+    </div>
+    <div class="bulk__group">
+      <label for="bulk-final-status" class="bulk__label">Final status</label>
+      <select id="bulk-final-status" name="final_status" data-bulk-field>
+        {% for st in final_statuses %}<option value="{{ st }}">{{ st }}</option>{% endfor %}
+      </select>
+      <button type="submit" class="btn btn--small" name="action" value="final_status" data-bulk-action>Set final status</button>
+    </div>
+    {% if is_admin %}
+      <button type="submit" class="btn btn--small btn--danger" name="action" value="delete" data-bulk-delete>Delete selected</button>
+    {% endif %}
+  </div>
+  <!-- ------------- End of the code ------------------------------ -->
+  {% endif %}
+
   <div class="table-wrap">
     <table class="table cand-table">
       <thead>
         <tr>
+          {% if can_edit %}
+            <th scope="col" class="col-sel">
+              <input type="checkbox" class="bulk__all" data-bulk-all hidden aria-label="Select all rows on this page">
+            </th>
+          {% endif %}
           {% for c in columns %}
             <th scope="col" class="col-{{ c.key }}{% if c.is_sorted %} is-sorted{% endif %}" aria-sort="{{ c.aria }}">
               <a href="{{ c.url }}" title="Sort by {{ c.label }}">{{ c.label }}<span class="sort-arrow" aria-hidden="true">{{ c.arrow }}</span></a>
@@ -129,10 +167,17 @@
       <tbody>
         {% for r in rows %}
           <tr>
+            {% if can_edit %}
+              <td class="col-sel">
+                <input type="checkbox" class="bulk__check" name="sel" value="{{ r.sr_no }}"
+                       data-bulk-check aria-label="Select {{ r.name }}"{% if r.sr_no in selected_sr_nos %} checked{% endif %}>
+              </td>
+            {% endif %}
             <td class="col-sr_no num">{{ r.sr_no }}</td>
             <th scope="row" class="col-name"><a class="name-link" href="{% url 'tracker:candidate_detail' r.sr_no %}" title="Open details and documents">{{ r.name }}</a></th>
             <td>{{ r.education }}</td>
             <td>{{ r.department }}</td>
+            <td>{% if r.office %}{{ r.office }}{% else %}&ndash;{% endif %}</td>
             <td>{{ r.position }}</td>
             <td>{{ r.experience }}</td>
             <td>{{ r.contact }}</td>
@@ -163,7 +208,7 @@
           </tr>
         {% empty %}
           <tr>
-            <td colspan="18" class="empty-state">
+            <td colspan="{% if can_edit %}20{% else %}19{% endif %}" class="empty-state">
               No candidates match your search. Try fewer words or
               <a href="{% url 'tracker:candidates' %}">clear all filters</a>.
             </td>
@@ -172,6 +217,7 @@
       </tbody>
     </table>
   </div>
+  {% if can_edit %}</form>{% endif %}
 
   <!-- ------------- Start Code for Page numbers ----------------- -->
   {% if pages|length > 1 %}

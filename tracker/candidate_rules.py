@@ -22,6 +22,7 @@ FILE_COLUMNS = [
     ("name",             "Candidate Name"),
     ("education",        "Education"),
     ("department",       "Department"),
+    ("office",           "Office / Location"),
     ("position",         "Position"),
     ("experience",       "Fresher / Experienced"),
     ("contact",          "Contact No."),
@@ -43,6 +44,7 @@ HEADING_ALIASES = {
     "name": ["candidatename", "name", "candidate"],
     "education": ["education", "qualification"],
     "department": ["department", "dept"],
+    "office": ["officelocation", "office", "location", "branch"],
     "position": ["position", "designation", "post", "role"],
     "experience": ["fresherexperienced", "fresherexperience", "experience", "experiencetype", "type"],
     "contact": ["contactno", "contactnumber", "contact", "mobile", "mobileno", "mobilenumber", "phone", "phoneno"],
@@ -96,10 +98,17 @@ def heading_of(key):
 OPTION_FIELDS = {
     "education":   ("Education", 60),
     "department":  ("Department", 50),
+    "office":      ("Office / Location", 50),
     "position":    ("Position", 80),
     "source":      ("Reference / Source", 60),
     "interviewer": ("Interviewer name", 60),
     "referred_by": ("Referred by (employee name)", 80),
+}
+
+# Values offered on a new installation before anyone adds one with the (+) button.
+# They are ordinary choices: HR can rename, merge or delete them after they exist.
+DEFAULT_OPTIONS = {
+    "office": ["Mumbai HO", "Pune", "Solapur", "Virar"],
 }
 
 # When Reference / Source is this value, "Referred By (Employee)" must be filled in.
@@ -216,12 +225,13 @@ def clean_candidate(raw):
             errors[key] = f"{label} is too long (maximum {maximum} characters)."
         clean[key] = value or default
 
-    # --- Candidate, education, department, position ---
+    # --- Candidate, education, department, office, position ---
     text_field("name", "Candidate name", 100, required=True)
     if clean["name"] and not re.search(r"[A-Za-z\u0900-\u097F]", clean["name"]) and "name" not in errors:
         errors["name"] = "Candidate name must contain letters."
     text_field("education", "Education", 60)
     text_field("department", "Department", 50, required=True)
+    text_field("office", "Office / Location", 50)
     text_field("position", "Position", 80, required=True)
 
     # --- Fresher / Experienced ---

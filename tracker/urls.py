@@ -23,6 +23,8 @@ urlpatterns = [
     path("candidates/", views.candidates, name="candidates"),
     # Add candidate form
     path("candidates/add/", views.candidate_add, name="candidate_add"),
+    # Bulk action on ticked rows of the Candidates list (status change or delete)
+    path("candidates/bulk/", views.candidates_bulk, name="candidates_bulk"),
     # Candidate details + documents (CV, certificates ...)
     path("candidates/<int:sr_no>/", views.candidate_detail, name="candidate_detail"),
     path("candidates/<int:sr_no>/edit/", views.candidate_edit, name="candidate_edit"),
@@ -51,6 +53,8 @@ urlpatterns = [
     # Reports (period, filters, grouped table) and its CSV / XLSX / XLS export
     path("reports/", views.reports, name="reports"),
     path("reports/export/", views.reports_export, name="reports_export"),
+
+    path("activity/", views.activity, name="activity"),
     # Settings (portal name, team name, default theme, rows per page), data overview and full backup
     path("settings/", views.settings_page, name="settings"),
     path("settings/save/", views.settings_save, name="settings_save"),

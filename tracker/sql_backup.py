@@ -10,6 +10,7 @@
 # ==========================================================================
 
 #-------------- Start Code for Imports and names -----------------
+import re
 from datetime import datetime
 from pathlib import Path
 
@@ -19,6 +20,8 @@ from django.db.utils import DatabaseError
 
 BACKUP_FOLDER_NAME = "RT-v1-SQL-DB-BACKUP"
 BACKUP_FILE_PREFIX = "Recruitment-Tracker-V1-0"
+DEFAULT_KEEP = 14
+_NAME_RE = re.compile(r"^Recruitment-Tracker-V1-0-(\d{8}-\d{6})\.bak$")
 
 
 class BackupError(Exception):
@@ -36,6 +39,56 @@ def backup_file_name(now=None):
     """Recruitment-Tracker-V1-0-<DDMMYYYY>-<HHMMSS>.bak"""
     stamp = now or datetime.now()
     return f"{BACKUP_FILE_PREFIX}-{stamp:%d%m%Y}-{stamp:%H%M%S}.bak"
+
+
+def keep_count():
+    """How many .bak files the portal keeps (config/settings.py SQL_BACKUP_KEEP, default 14)."""
+    try:
+        value = int(getattr(settings, "SQL_BACKUP_KEEP", DEFAULT_KEEP))
+    except (TypeError, ValueError):
+        return DEFAULT_KEEP
+    return value if value > 0 else DEFAULT_KEEP
+
+
+def _backup_time(path):
+    """The timestamp in a portal .bak name; None for any other file (never touched)."""
+    match = _NAME_RE.match(path.name)
+    if not match:
+        return None
+    try:
+        return datetime.strptime(match.group(1), "%d%m%Y-%H%M%S")
+    except ValueError:
+        return None
+
+
+def old_backups(folder=None, keep=None):
+    """Portal .bak files older than the newest `keep` (newest first). Other files are ignored."""
+    folder = Path(folder) if folder is not None else backup_folder()
+    keep = keep_count() if keep is None else max(1, int(keep))
+    if not folder.is_dir():
+        return []
+    found = []
+    for path in folder.iterdir():
+        if not path.is_file():
+            continue
+        stamp = _backup_time(path)
+        if stamp is not None:
+            found.append((stamp, path.name, path))
+    found.sort(key=lambda item: (item[0], item[1]), reverse=True)
+    return [item[2] for item in found[keep:]]
+
+
+def prune_old(folder=None, keep=None):
+    """Remove portal .bak files beyond the newest `keep`. Returns the removed paths.
+    Only names created by this portal are considered; any problem is logged, never raised."""
+    removed = []
+    for path in old_backups(folder, keep):
+        try:
+            path.unlink()
+            removed.append(path)
+        except OSError:
+            pass
+    return removed
 #-------------- End of the code ------------------------------
 
 
@@ -108,5 +161,7 @@ def run_backup(now=None):
             f"SQL Server reported success but no file appeared in {folder}. "
             "Check that the SQL Server service account can write to that folder."
         )
-    return {"path": str(target), "size": target.stat().st_size, "compressed": compressed}
+    removed = prune_old(folder)
+    return {"path": str(target), "size": target.stat().st_size, "compressed": compressed,
+            "removed": [path.name for path in removed], "keep": keep_count()}
 #-------------- End of the code ------------------------------

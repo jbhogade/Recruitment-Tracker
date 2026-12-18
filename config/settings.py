@@ -281,10 +281,32 @@ MAX_IMPORT_ROWS = 2000     # most candidate rows accepted in one import file
 # Shown on the Settings page. Change it when you hand out a new version (and add a line to CHANGELOG.md).
 PORTAL_VERSION = "1.0"
 
+# SQL Server .bak files kept in RT-v1-SQL-DB-BACKUP/ (newest kept, older portal files removed).
+SQL_BACKUP_KEEP = 14
+
 # Candidate documents (CV, certificates...). Files are stored in data/documents/<Sr. No.>/
 MAX_DOCUMENT_MB = 10                  # biggest single document accepted
 MAX_FILES_PER_UPLOAD = 10             # documents that can be sent in one go
 MAX_DOCUMENTS_PER_CANDIDATE = 30      # total documents kept for one candidate
+
+# Optional antivirus scan of every uploaded document (off while RT_AV_SCAN_CMD is empty).
+# RT_AV_SCAN_CMD      command that accepts the file path as its last argument (e.g. "clamscan --no-summary")
+# RT_AV_SCAN_TIMEOUT  seconds the scanner may run (5 to 120, default 30)
+# RT_AV_FAIL_OPEN=1   let the file through when the scanner itself fails (default: refuse the file)
+AV_SCAN_CMD = os.environ.get("RT_AV_SCAN_CMD", "").strip()
+
+
+def _av_timeout():
+    raw = os.environ.get("RT_AV_SCAN_TIMEOUT", "30").strip()
+    try:
+        seconds = int(float(raw))
+    except ValueError:
+        return 30
+    return max(5, min(120, seconds))
+
+
+AV_SCAN_TIMEOUT = _av_timeout()
+AV_FAIL_OPEN = os.environ.get("RT_AV_FAIL_OPEN", "0").strip() == "1"
 #-------------- End of the code ------------------------------
 
 
@@ -307,4 +329,48 @@ CSRF_COOKIE_SAMESITE = "Lax"
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator", "OPTIONS": {"min_length": 8}},
 ]
+# Wrong passwords: 5 tries per username + IP, then a 15 minute wait.
+LOGIN_MAX_ATTEMPTS = 5
+LOGIN_LOCK_MINUTES = 15
+LOGIN_ATTEMPT_WINDOW_MINUTES = 15
+# A session ends after this many hours, or sooner when the browser is closed.
+# Change it without editing code:  set RT_SESSION_HOURS=12   (1 to 168)
+def _session_hours():
+    raw = os.environ.get("RT_SESSION_HOURS", "8").strip()
+    try:
+        hours = int(raw)
+    except ValueError:
+        return 8
+    return hours if 1 <= hours <= 168 else 8
+
+
+SESSION_COOKIE_AGE = _session_hours() * 60 * 60
+SESSION_EXPIRE_AT_BROWSER_CLOSE = True
+#-------------- End of the code ------------------------------
+
+
+#-------------- Start Code for Logging -----------------
+# Errors and security warnings go to <data folder>/logs/portal.log (5 MB, 5 old files kept).
+# The friendly error pages stay friendly; the technical detail is kept here.
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {
+        "plain": {"format": "{asctime} {levelname} {name}: {message}", "style": "{"},
+    },
+    "handlers": {
+        "file": {
+            "class": "tracker.logging_utils.DataFolderFileHandler",
+            "formatter": "plain",
+            "maxBytes": 5 * 1024 * 1024,
+            "backupCount": 5,
+        },
+        "console": {"class": "logging.StreamHandler", "formatter": "plain", "level": "WARNING"},
+    },
+    "root": {"handlers": ["file", "console"], "level": "WARNING"},
+    "loggers": {
+        "tracker": {"handlers": ["file", "console"], "level": "INFO", "propagate": False},
+        "django.request": {"handlers": ["file", "console"], "level": "ERROR", "propagate": False},
+    },
+}
 #-------------- End of the code ------------------------------

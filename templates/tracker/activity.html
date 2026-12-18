@@ -1,0 +1,95 @@
+<!-- ==========================================================================
+     File : templates/tracker/activity.html
+     What : Activity page (Admin only). One searchable list of recorded changes:
+            who changed what and when, with the candidate number as a link.
+     ========================================================================== -->
+{% extends "base.html" %}
+{% load static %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/candidates.css' %}">
+{% endblock %}
+
+{% block content %}
+<!-- ------------- Start Code for Search and action filter ----------------- -->
+<section class="panel filters" aria-label="Search the activity">
+  <form method="get" action="{% url 'tracker:activity' %}">
+    <div class="filters__search">
+      <label for="activity-q">Search</label>
+      <input type="search" id="activity-q" name="q" value="{{ data.query }}"
+             placeholder="Candidate, value or username">
+    </div>
+    <div class="filters__field">
+      <label for="activity-action">Change type</label>
+      <select id="activity-action" name="action">
+        <option value="">All changes</option>
+        {% for value, text in actions.items %}
+          <option value="{{ value }}"{% if data.action == value %} selected{% endif %}>{{ text }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="filters__actions">
+      <button type="submit" class="btn btn--primary">Show</button>
+      {% if data.query or data.action %}
+        <a class="btn" href="{% url 'tracker:activity' %}">Clear</a>
+      {% endif %}
+    </div>
+  </form>
+</section>
+<!-- ------------- End of the code ------------------------------ -->
+
+
+<!-- ------------- Start Code for Activity list ----------------- -->
+<section class="panel" aria-labelledby="activity-title">
+  <div class="panel__head">
+    <h2 id="activity-title" class="panel__title">Activity</h2>
+    <p class="muted">{{ data.total }} change{{ data.total|pluralize }}</p>
+  </div>
+
+  <div class="table-wrap">
+    <table class="table cand-table">
+      <thead>
+        <tr>
+          <th scope="col">When</th>
+          <th scope="col">Who</th>
+          <th scope="col">Change</th>
+          <th scope="col">Details</th>
+          <th scope="col">Candidate</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for entry in data.items %}
+          <tr>
+            <td>{{ entry.created_at|date:"d M Y H:i" }}</td>
+            <td>{{ entry.actor_name }}{% if entry.role_label %} <span class="muted">({{ entry.role_label }})</span>{% endif %}</td>
+            <td>{{ entry.action_label }}</td>
+            <td>{{ entry.summary }}</td>
+            <td>
+              {% if entry.sr_no and entry.action != "candidate_delete" %}
+                <a href="{% url 'tracker:candidate_detail' entry.sr_no %}">{{ entry.sr_no }}</a>
+              {% elif entry.sr_no %}{{ entry.sr_no }}{% else %}-{% endif %}
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="5"><p class="empty">No activity recorded yet.</p></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <!-- ------------- Start Code for Pages ----------------- -->
+  {% if data.pages > 1 %}
+    <nav class="pager" aria-label="Activity pages">
+      {% if data.page > 1 %}
+        <a class="btn btn--small" href="?page={{ data.page|add:-1 }}{% if data.query %}&q={{ data.query|urlencode }}{% endif %}{% if data.action %}&action={{ data.action }}{% endif %}">Previous</a>
+      {% endif %}
+      <span class="pager__gap">Page {{ data.page }} of {{ data.pages }}</span>
+      {% if data.page < data.pages %}
+        <a class="btn btn--small" href="?page={{ data.page|add:1 }}{% if data.query %}&q={{ data.query|urlencode }}{% endif %}{% if data.action %}&action={{ data.action }}{% endif %}">Next</a>
+      {% endif %}
+    </nav>
+  {% endif %}
+  <!-- ------------- End of the code ------------------------------ -->
+</section>
+<!-- ------------- End of the code ------------------------------ -->
+{% endblock %}

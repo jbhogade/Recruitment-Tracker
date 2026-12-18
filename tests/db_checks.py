@@ -9,6 +9,7 @@
 
 #-------------- Start Code for Setup (temporary database and data folder) -----------------
 import os
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -35,7 +36,7 @@ from django.db import connections
 settings.DATA_DIR = Path(os.environ["RT_DATA_DIR"])
 settings.DATA_DIR.mkdir(parents=True, exist_ok=True)
 
-from tracker import data_store as ds, documents, sql_backup          # noqa: E402
+from tracker import data_store as ds, documents, login_guard, sql_backup          # noqa: E402
 from tracker.candidate_rules import clean_candidate                  # noqa: E402
 
 RESULTS = {"pass": 0, "fail": 0}
@@ -48,7 +49,7 @@ def check(condition, message):
 
 def raw_person(**changes):
     values = {"name": "Checked Person", "contact": "9811100001", "experience": "Fresher",
-              "department": "IT", "position": "Developer", "interview_date": "2026-12-10",
+              "department": "IT", "office": "", "position": "Developer", "interview_date": "2026-12-10",
               "expected_ctc": "2.5", "interview_status": "", "final_status": "", "education": "",
               "interviewer": "", "source": "", "referred_by": "", "remark": ""}
     values.update(changes)
@@ -72,21 +73,26 @@ def check_storage():
     people = ds.get_candidates()
     check(added == 34 and len(people) == 34 and [p["sr_no"] for p in people] == list(range(1, 35)),
           "demo data: 34 rows with Sr. No. 1-34")
+    check({"Solapur", "Pune", "Mumbai HO", "Virar"} <= set(ds.option_lists()["office"]),
+          "the four starting offices are offered")
+    check(all(p["office"] for p in people), "demo data: every candidate carries an office")
 
     clean, errors = person()
     saved = ds.add_candidate(clean)
     check(not errors and saved["sr_no"] == 35 and saved["month_year"] == "Dec 2026",
           "add candidate: next Sr. No. and Month & Year")
     check(saved["interview_status"] == "Scheduled" and saved["interviewer"] == "Not assigned"
-          and saved["source"] == "Not specified", "add candidate: blanks get the same defaults as the JSON store")
+          and saved["source"] == "Not specified" and saved["office"] == "",
+          "add candidate: blanks get the same defaults as the JSON store")
 
     key = (ds.contact_digits(clean["contact"]), clean["interview_date"])
     check(ds.existing_keys().get(key) == 35, "duplicate key (contact + date) is available to the Add form")
 
     before = ds.record_version(35)
-    changed = ds.update_candidate(35, {"interviewer": "Ms Rao", "final_status": "Selected"})
+    changed = ds.update_candidate(35, {"interviewer": "Ms Rao", "final_status": "Selected", "office": "Virar"})
     after = ds.record_version(35)
-    check(changed["interviewer"] == "Ms Rao" and changed["final_status"] == "Selected", "update candidate saves only the given fields")
+    check(changed["interviewer"] == "Ms Rao" and changed["final_status"] == "Selected"
+          and changed["office"] == "Virar", "update candidate saves only the given fields, including Office")
     check(before != after and ds.record_version(35) == after, "record version changes when a record changes")
 
     ds.delete_candidate(35)
@@ -123,6 +129,14 @@ def check_options():
           "the protected Employee Referral name cannot be deleted")
     check(ds.add_option("fresher", "Maybe")[2] != "", "an unknown list is refused")
 
+    saved, existed, error = ds.add_option("office", "Nagpur")
+    check(saved == "Nagpur" and not existed and not error and "Nagpur" in ds.option_lists()["office"],
+          "add an Office choice")
+    changed, error = ds.rename_option_value("office", "Nagpur", "Nagpur City")
+    check(not error and "Nagpur City" in ds.option_lists()["office"], "rename an Office choice")
+    check(ds.delete_option_value("office", "Nagpur City") == "", "delete an unused Office choice")
+    check(ds.option_extras("office") == [], "starting offices are not counted as names added with +")
+
 
 #-------------- End of the code ------------------------------
 
@@ -154,17 +168,104 @@ def check_documents():
 
 #-------------- Start Code for Snapshot and reset (tools) -----------------
 def check_snapshot():
+    # indexes on Candidate and AuditEntry
+    with connections["default"].cursor() as cursor:
+        constraints = connections["default"].introspection.get_constraints(cursor, "tracker_candidate")
+        audit_constraints = connections["default"].introspection.get_constraints(cursor, "tracker_auditentry")
+    wanted = ["tracker_cand_education_idx", "tracker_cand_department_idx", "tracker_cand_office_idx",
+              "tracker_cand_position_idx", "tracker_cand_source_idx", "tracker_cand_interviewer_idx",
+              "tracker_cand_referred_idx", "tracker_cand_date_idx"]
+    check(all(name in constraints for name in wanted), "Candidate table has indexes on the list / filter columns")
+    check("tracker_audit_created_idx" in audit_constraints, "AuditEntry table has an index on created_at")
+
     snapshot = ds.export_snapshot()
     count = len(snapshot["candidates"])
-    check(snapshot["next_sr_no"] > max(item["sr_no"] for item in snapshot["candidates"]),
-          "export snapshot has every candidate and the next Sr. No.")
+    check(snapshot["version"] == 2 and snapshot["next_sr_no"] > max(item["sr_no"] for item in snapshot["candidates"]),
+          "export snapshot v2 has every candidate and the next Sr. No.")
 
     ds.reset()
     check(ds.get_candidates() == [], "reset removes every candidate")
     added = ds.import_snapshot(snapshot)
     check(added == count and len(ds.get_candidates()) == count, "import snapshot brings the candidates back")
+    check(any(p.get("office") for p in ds.get_candidates()), "import snapshot keeps Office / Location")
     check(ds.add_candidate(person(name="After Restore", contact="9811100003")[0])["sr_no"] > max(
         item["sr_no"] for item in snapshot["candidates"]), "imported Snr. No. values keep the counter growing")
+
+    # version 1 snapshot without options / documents still imports
+    v1 = {"version": 1, "next_sr_no": 50,
+          "candidates": [{"sr_no": 49, "name": "Old File", "education": "", "department": "IT", "position": "Dev",
+                          "experience": "Fresher", "contact": "9811100004", "interview_date": "2026-12-11",
+                          "interview_status": "Scheduled", "interviewer": "Not assigned", "source": "Not specified",
+                          "referred_by": "", "remark": "", "final_status": "Pending", "expected_ctc": 3}]}
+    ds.reset()
+    check(ds.import_snapshot(v1) == 1 and ds.add_candidate(person(contact="9811100005")[0])["sr_no"] == 50,
+          "version 1 snapshot still imports and keeps the next Sr. No.")
+
+    # restore_snapshot replaces candidates, options and document rows; next number never goes back
+    ds.reset()
+    ds.seed_demo()
+    ds.add_option("office", "Nagpur")
+    ds.delete_candidate(34)
+    with_file = documents.add_document(1, "CV / Resume", "Snapshot CV", Upload("cv.pdf", PDF))
+    missing = documents.add_document(2, "Other", "Gone File", Upload("gone.pdf", PDF))
+    documents.file_path(missing).unlink()
+    snap = ds.export_snapshot()
+    check(snap["next_sr_no"] == 35 and any(v["value"] == "Nagpur" for v in snap["option_values"]),
+          "v2 snapshot keeps the next Sr. No. after deleting the highest row and keeps added dropdown values")
+    check(len(snap["documents"]) == 2, "v2 snapshot keeps document rows")
+
+    ds.reset()
+    ds.add_option("department", "Temporary")
+    result = ds.restore_snapshot(snap)
+    check(result["candidates"] == 33 and len(ds.get_candidates()) == 33,
+          "restore_snapshot replaces the candidates from the snapshot")
+    check("Nagpur" in ds.option_lists()["office"] and "Temporary" not in ds.option_lists()["department"],
+          "restore_snapshot replaces dropdown rows with the saved ones")
+    check(result["documents"] == 1 and result["documents_skipped"] == 1,
+          "restore_snapshot restores documents whose file exists and skips a missing file")
+    check(any(item["id"] == with_file["id"] for item in documents.list_documents(1))
+          and not any(item["id"] == missing["id"] for item in documents.list_documents(2)),
+          "restored document rows follow file availability")
+    check(ds.add_candidate(person(contact="9811100006", name="After V2")[0])["sr_no"] == 35,
+          "restore_snapshot never lowers the Sr. No. counter")
+
+    before = (len(ds.get_candidates()), len(ds.option_lists()["department"]))
+    bad = dict(snap, candidates=[{"sr_no": "not a number"}])
+    try:
+        ds.restore_snapshot(bad)
+        refused = False
+    except ValueError:
+        refused = True
+    check(refused and (len(ds.get_candidates()), len(ds.option_lists()["department"])) == before,
+          "an invalid snapshot is refused before anything is changed")
+
+
+def check_tool_restore():
+    """tools/restore_backup.py against the SQLite database: confirmation, YES, counts."""
+    import json
+    folder = settings.DATA_DIR / "backups"
+    folder.mkdir(parents=True, exist_ok=True)
+    ds.reset()
+    ds.seed_demo()
+    ds.add_option("office", "Nagpur")
+    documents.add_document(1, "CV / Resume", "Tool CV", Upload("tool.pdf", PDF))
+    snapshot = ds.export_snapshot()
+    export = folder / "candidates_export_2026-12-18_10-00-00.json"
+    export.write_text(json.dumps(snapshot, ensure_ascii=False, default=str), encoding="utf-8")
+    env = {**os.environ, "RT_DB_ENGINE": "sqlite", "RT_DB_PATH": os.environ["RT_DB_PATH"],
+           "RT_DATA_DIR": os.environ["RT_DATA_DIR"], "RT_AUTH": "0"}
+    tool = str(PROJECT / "tools" / "restore_backup.py")
+
+    result = subprocess.run([sys.executable, tool], input="1\nno\n", env=env, capture_output=True, text=True)
+    check(result.returncode == 0 and "Type YES" in result.stdout and "Cancelled" in result.stdout
+          and len(ds.get_candidates()) == 34, "restore tool: anything but YES cancels in SQL mode")
+
+    result = subprocess.run([sys.executable, tool], input="1\nYES\n", env=env, capture_output=True, text=True)
+    check(result.returncode == 0 and "Restored" in result.stdout and "34 candidates" in result.stdout
+          and "Nagpur" in ds.option_lists()["office"] and len(ds.get_candidates()) == 34,
+          "restore tool (SQL): YES restores candidates and dropdown values")
+    check(documents.counts_by_candidate().get(1) == 1 and "1 document rows" in result.stdout,
+          "restore tool (SQL): restores document rows whose file exists")
 
 
 #-------------- End of the code ------------------------------
@@ -184,7 +285,11 @@ def make_user(username, role, password="CheckPass123", full_name=None):
 def check_auth():
     from django.contrib.auth import get_user_model
     from django.test import Client
-    from tracker.models import UserProfile
+    from django.utils import timezone
+
+    from datetime import timedelta
+
+    from tracker.models import LoginAttempt, UserProfile
     User = get_user_model()
     ds.reset()
     ds.seed_demo()
@@ -201,6 +306,47 @@ def check_auth():
 
     wrong = anonymous.post("/login/", {"username": "check_admin", "password": "wrong"}, **host)
     check(wrong.status_code == 200 and "Wrong username or password" in wrong.content.decode(), "a wrong password is refused")
+
+    # ---- Wrong-password lockout and session length ----
+    check(settings.SESSION_COOKIE_AGE == 8 * 60 * 60 and settings.SESSION_EXPIRE_AT_BROWSER_CLOSE is True,
+          "a session ends after 8 hours or when the browser closes")
+
+    victim = viewer.get_username()
+    ip = "127.0.0.1"
+    last = None
+    for _ in range(settings.LOGIN_MAX_ATTEMPTS):
+        last = anonymous.post("/login/", {"username": victim, "password": "wrong"}, **host)
+    check(last.status_code == 200 and "Too many wrong attempts" in last.content.decode(),
+          "after 5 wrong passwords the sign-in page asks to wait")
+    check(login_guard.locked_seconds(victim, ip) > 0, "the username + IP pair is locked")
+
+    blocked = anonymous.post("/login/", {"username": victim, "password": "CheckPass123"}, **host)
+    check(blocked.status_code == 200 and "Too many wrong attempts" in blocked.content.decode(),
+          "the correct password is refused while the pair is locked")
+
+    other = Client()
+    check(other.post("/login/", {"username": admin.get_username(), "password": password}, **host).status_code == 302,
+          "another account can still sign in while one pair is locked")
+
+    LoginAttempt.objects.filter(key=login_guard.key_for(victim, ip)).update(
+        locked_until=timezone.now() - timedelta(seconds=1))
+    after = Client()
+    check(after.post("/login/", {"username": victim, "password": "CheckPass123"}, **host).status_code == 302,
+          "after the lock ends the correct password works again")
+    check(not LoginAttempt.objects.filter(key=login_guard.key_for(victim, ip)).exists(),
+          "a successful sign-in clears the wrong-password counter")
+
+    for _ in range(settings.LOGIN_MAX_ATTEMPTS):
+        anonymous.post("/login/", {"username": victim, "password": "wrong"},
+                       REMOTE_ADDR="10.0.0.9", **host)
+    check(login_guard.locked_seconds(victim, "10.0.0.9") > 0, "a second PC locks the same username separately")
+    login_guard.clear_username(victim)
+    check(not LoginAttempt.objects.filter(key__startswith=f"{victim}|").exists(),
+          "a password reset clears the wrong-password counters for the username on every PC")
+
+    log_file = Path(os.environ["RT_DATA_DIR"]) / "logs" / "portal.log"
+    check(log_file.exists() and "Wrong password" in log_file.read_text(encoding="utf-8"),
+          "wrong passwords are written to the portal log")
 
     def sign_in(user, secret):
         client = Client()
@@ -245,17 +391,43 @@ def check_auth():
           "an Admin gets a clear message when SQL Server is not in use")
     with patch("tracker.sql_backup.run_backup",
                return_value={"path": r"D:\X\RT-v1-SQL-DB-BACKUP\Recruitment-Tracker-V1-0-14122026-090507.bak",
-                             "size": 2048, "compressed": True}):
+                             "size": 2048, "compressed": True, "removed": [f"old{i}.bak" for i in range(2)],
+                             "keep": 14}):
         made = admin_client.post("/settings/sql-backup/", **host)
     made_text = admin_client.get(made["Location"], **host).content.decode()
     check(made.status_code == 302 and "SQL Server backup saved (compressed, 2.0 KB)" in made_text
-          and "Recruitment-Tracker-V1-0-14122026-090507.bak" in made_text,
-          "a successful backup reports the saved path and size")
+          and "Recruitment-Tracker-V1-0-14122026-090507.bak" in made_text
+          and "Removed 2 old backup file(s); newest 14 kept." in made_text,
+          "a successful backup reports the saved path, size and removed old files")
     with patch("tracker.sql_backup.run_backup", side_effect=sql_backup.BackupError("SQL Server could not create the backup. Check the folder.")):
         failed = admin_client.post("/settings/sql-backup/", **host)
     failed_text = admin_client.get(failed["Location"], **host).content.decode()
     check(failed.status_code == 302 and "SQL Server could not create the backup" in failed_text,
           "a failed backup shows the problem instead of a crash")
+
+    # ---- Bulk actions (status: Admin + HR; delete: Admin only) ----
+    bulk_form = {"action": "final_status", "final_status": "On Hold", "sel": ["1", "2"]}
+    check(viewer_client.post("/candidates/bulk/", bulk_form, **host).status_code == 403,
+          "a Viewer cannot use bulk actions")
+    check(hr_client.post("/candidates/bulk/", bulk_form, **host).status_code == 302
+          and ds.get_candidate(1)["final_status"] == "On Hold"
+          and ds.get_candidate(2)["final_status"] == "On Hold",
+          "Operator (HR) can change the status of ticked candidates")
+    delete_form = {"action": "delete", "sel": ["1", "2"], "confirmed": "1"}
+    check(hr_client.post("/candidates/bulk/", delete_form, **host).status_code == 403
+          and ds.get_candidate(1) is not None,
+          "Operator (HR) cannot bulk delete candidates")
+    check(viewer_client.post("/candidates/bulk/", delete_form, **host).status_code == 403,
+          "Viewer cannot bulk delete candidates")
+    check(admin_client.post("/candidates/bulk/", delete_form, **host).status_code == 302
+          and ds.get_candidate(1) is None and ds.get_candidate(2) is None,
+          "Admin can bulk delete ticked candidates")
+    check("Set interview status" in (hr_client.get("/candidates/", **host).content.decode())
+          and "Delete selected" not in (hr_client.get("/candidates/", **host).content.decode())
+          and "Delete selected" in (admin_client.get("/candidates/", **host).content.decode()),
+          "bulk delete is shown to the Admin only")
+    check("data-bulk-form" not in (viewer_client.get("/candidates/", **host).content.decode()),
+          "a Viewer gets no bulk action form on the Candidates list")
 
     check("Operator (HR)" in hr_client.get("/", **host).content.decode(), "HR is shown as Operator (HR)")
     check("Viewer Only / Auditor" in viewer_client.get("/", **host).content.decode(), "Viewer is shown as Viewer Only / Auditor")
@@ -355,6 +527,91 @@ def check_auth():
     check(admin_client.get("/users/missing_user/edit/", **host).status_code == 404,
           "unknown username on Edit is 404")
 
+    # ---- Activity trail (who changed what) ----
+    from django.db import DatabaseError
+    from tracker import app_settings, audit
+    from tracker.models import AuditEntry
+    check(audit.enabled() and AuditEntry.objects.filter(action="candidate_add", sr_no=35,
+                                                        actor_name="check_hr").exists(),
+          "adding a candidate writes an activity row with the signed-in username")
+    target_person = ds.get_candidate(35)
+    hr_client.post("/candidates/35/edit/", raw_person(name=target_person["name"], contact=target_person["contact"],
+                                                     interview_date=target_person["interview_date"].isoformat(),
+                                                     office="Pune", version=ds.record_version(35)), **host)
+    office_row = AuditEntry.objects.filter(action="candidate_edit", sr_no=35).first()
+    check(office_row is not None and "Office / Location" in office_row.summary and "Pune" in office_row.summary,
+          "editing Office is recorded with its old and new value")
+    hr_client.post("/candidates/35/status/", {"field": "interview_status", "value": "Completed",
+                                             "next": "/candidates/"}, **host)
+    status_row = AuditEntry.objects.filter(action="candidate_status", sr_no=35).first()
+    check(status_row is not None and "Completed" in status_row.summary and status_row.changes,
+          "a quick status change is recorded with the new value")
+    hr_client.post("/departments/education/add/", {"name": "B.Sc Audit"}, **host)
+    check(AuditEntry.objects.filter(action="master_add", target="B.Sc Audit").exists(),
+          "adding a master list value is recorded")
+    check(AuditEntry.objects.filter(action="user_add", target="new_operator").exists(),
+          "creating a login is recorded")
+    before_settings = app_settings.load()
+    admin_client.post("/settings/save/", {"portal_name": "Audit Portal", "team_name": before_settings["team_name"],
+                                          "default_theme": before_settings["default_theme"],
+                                          "rows_per_page": before_settings["rows_per_page"]}, **host)
+    settings_row = AuditEntry.objects.filter(action="settings_save").first()
+    check(settings_row is not None and "Audit Portal" in settings_row.summary,
+          "saving Settings records the old and the new portal name")
+    saved = admin_client.post("/settings/save/", {"portal_name": before_settings["portal_name"],
+                                                  "team_name": before_settings["team_name"],
+                                                  "default_theme": before_settings["default_theme"],
+                                                  "rows_per_page": before_settings["rows_per_page"]}, **host)
+    check(saved.status_code == 302, "the original Settings values are restored after the check")
+
+    check(anonymous.get("/activity/", **host).status_code == 302
+          and "/login/" in anonymous.get("/activity/", **host)["Location"],
+          "a person who is not signed in is sent to login for Activity")
+    check(hr_client.get("/activity/", **host).status_code == 403, "Operator (HR) cannot open Activity")
+    check(viewer_client.get("/activity/", **host).status_code == 403, "Viewer cannot open Activity")
+    activity_html = admin_client.get("/activity/", **host).content.decode()
+    check(admin_client.get("/activity/", **host).status_code == 200 and "Candidate added" in activity_html
+          and "check_hr" in activity_html, "the Admin sees the recorded changes and who made them")
+    filtered_html = admin_client.get("/activity/?q=From HR", **host).content.decode()
+    check("From HR" in filtered_html and "Audit Portal" not in filtered_html,
+          "searching Activity narrows the list")
+    action_html = admin_client.get("/activity/?action=candidate_status", **host).content.decode()
+    action_body = action_html.split("<tbody>", 1)[1].split("</tbody>", 1)[0]
+    check("Status changed" in action_body and "Candidate added" not in action_body,
+          "the change-type filter shows only that kind of change")
+    detail_html = admin_client.get("/candidates/35/", **host).content.decode()
+    check("Change history" in detail_html and "Status changed" in detail_html,
+          "the candidate page shows its own change history")
+
+    # ---- Virus scan refusals in SQL mode: activity row + portal log ----
+    from django.test import override_settings
+    script = str(Path(__file__).resolve().parent / "fake_av.sh")
+    with override_settings(AV_SCAN_CMD=f"{script} --scan", AV_SCAN_TIMEOUT=5):
+        refused = hr_client.post("/candidates/35/documents/upload/",
+                                 {"doc_type_0": "CV / Resume", "doc_file_0": Upload("infected.pdf", PDF)}, **host)
+        refused_text = refused.content.decode() if refused.status_code == 200 else ""
+        if not refused_text:
+            refused_text = hr_client.get(refused["Location"].split("#")[0], **host).content.decode()
+        check(AuditEntry.objects.filter(action="document_infected", sr_no=35,
+                                        actor_name="check_hr").exists()
+              and "antivirus scanner found a threat" in refused_text
+              and not documents.list_documents(35),
+              "an infected upload is refused, not stored and recorded in Activity")
+        hr_client.post("/candidates/35/documents/upload/",
+                       {"doc_type_0": "CV / Resume", "doc_file_0": Upload("error.pdf", PDF)}, **host)
+        check(AuditEntry.objects.filter(action="document_scan_error", sr_no=35).exists()
+              and not documents.list_documents(35),
+              "a scanner error is recorded in Activity as a refused upload")
+        log_text = (settings.DATA_DIR / "logs" / "portal.log").read_text(encoding="utf-8")
+        check("Virus scan refused an uploaded document for Sr. No. 35" in log_text,
+              "the refusal is written to the portal log")
+
+    with patch("tracker.audit.AuditEntry.objects.create", side_effect=DatabaseError("activity table down")):
+        survived = hr_client.post("/candidates/add/", raw_person(name="Audit Failure", contact="9811100099",
+                                                                 interview_date="2026-12-11"), **host)
+    check(survived.status_code == 302 and any(c["name"] == "Audit Failure" for c in ds.get_candidates()),
+          "a failing activity table never blocks saving a candidate")
+
     check(viewer_client.post("/logout/", **host).status_code == 302, "Sign out works")
     check(viewer_client.get("/candidates/", **host).status_code == 302, "after signing out the pages are closed again")
     probe, _ = sign_in(admin, password)
@@ -444,6 +701,7 @@ else:
     check_options()
     check_documents()
     check_snapshot()
+    check_tool_restore()
 
 print(f"\nSUMMARY {RESULTS['pass'] + RESULTS['fail']} checks, {RESULTS['pass']} passed, {RESULTS['fail']} FAILED")
 sys.exit(1 if RESULTS["fail"] else 0)

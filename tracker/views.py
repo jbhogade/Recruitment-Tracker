@@ -5,26 +5,30 @@
 # ==========================================================================
 
 #-------------- Start Code for Imports -----------------
+import logging
 import re
 import tempfile
 from datetime import datetime
 
 from django.conf import settings
 from django.contrib.auth import update_session_auth_hash
+from django.core.exceptions import PermissionDenied
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
-from . import app_settings, backups, data_store, documents, import_export, interviews as interview_schedule, masters, notices, profile as own_profile, reports as report_logic, sql_backup, system_info, users as user_accounts
-from .access import require_roles
+from . import app_settings, audit, backups, data_store, documents, import_export, interviews as interview_schedule, masters, notices, profile as own_profile, reports as report_logic, sql_backup, system_info, users as user_accounts
+from .access import is_admin, require_roles
 from .candidate_rules import (OPTION_FIELDS, REFERRAL_SOURCE, STATUS_FIELDS, clean_candidate, clean_interview_update,
                               clean_status_value)
 from .dummy_data import FINAL_STATUSES, INTERVIEW_STATUSES
 from .candidate_rules import EXPERIENCE_TYPES
 from .file_io import FORMATS
-from .services import _ctc_text, build_candidate_detail, build_candidates_context, build_dashboard_context, select_candidates
+from .services import _ctc_text, build_candidate_detail, build_candidates_context, build_dashboard_context, select_candidates, selected_sr_nos
+
+logger = logging.getLogger("tracker")
 #-------------- End of the code ------------------------------
 
 
@@ -119,7 +123,7 @@ def candidates_template(request):
 
 
 #-------------- Start Code for Add / Edit Candidate form (shared) -----------------
-_FORM_KEYS = ["name", "education", "department", "position", "experience", "contact", "interview_date",
+_FORM_KEYS = ["name", "education", "department", "office", "position", "experience", "contact", "interview_date",
               "interview_status", "interviewer", "source", "referred_by", "remark", "final_status", "expected_ctc"]
 
 
@@ -170,6 +174,8 @@ def candidate_add(request):
             errors["contact"] = message
         if not errors:
             saved = data_store.add_candidate(clean)
+            audit.record(request, "candidate_add", f"{saved['name']} (Sr. No. {saved['sr_no']})",
+                         sr_no=saved["sr_no"], target=saved["name"])
             good, bad = [f"Candidate added: {saved['name']} (Sr. No. {saved['sr_no']})."], []
             if _has_document_rows(request):
                 more_good, bad = _save_documents(request, saved["sr_no"])
@@ -190,7 +196,8 @@ def _values_from_person(person):
     """Saved candidate -> text values for the form fields."""
     return {
         "name": person["name"], "education": person["education"], "department": person["department"],
-        "position": person["position"], "experience": person["experience"], "contact": person["contact"],
+        "office": person.get("office", ""), "position": person["position"],
+        "experience": person["experience"], "contact": person["contact"],
         "interview_date": person["interview_date"].isoformat(),
         "interview_status": person["interview_status"],
         "interviewer": "" if person["interviewer"] == "Not assigned" else person["interviewer"],
@@ -221,10 +228,89 @@ def candidate_edit(request, sr_no):
                       "Nothing was saved. Open the candidate again to see the latest data, then make your change again.")
     if not errors and not form_error:
         clean.pop("month_year", None)                     # calculated again from the interview date
+        changes = audit.diff(person, clean, fields=_FORM_KEYS)
         data_store.update_candidate(sr_no, clean)
+        audit.record(request, "candidate_edit",
+                     f"{clean['name']} (Sr. No. {sr_no}): {audit.summarize(changes) or 'no visible change'}",
+                     sr_no=sr_no, target=clean["name"], changes=changes)
         token = notices.stash([f"Candidate updated: {clean['name']} (Sr. No. {sr_no})."])
         return redirect(f"{reverse('tracker:candidate_detail', args=[sr_no])}?n={token}")
     return _render_form(request, values, errors, person, version=version, form_error=form_error)
+#-------------- End of the code ------------------------------
+
+
+#-------------- Start Code for Bulk actions on the Candidates list -----------------
+def _bulk_return_url(request):
+    """Same Candidates list page (search / filters / sort kept), with the ticked rows and old message removed."""
+    target = _safe_return_url(request, prefixes=("/candidates/",), default="tracker:candidates")
+    from urllib.parse import parse_qsl, urlencode, urlsplit
+    parts = urlsplit(target)
+    keep = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if k not in ("sel", "n")]
+    return parts.path + ("?" + urlencode(keep) if keep else "")
+
+
+@require_POST
+@require_roles("Admin", "HR")
+def candidates_bulk(request):
+    """Change the status of many ticked candidates at once, or delete the ticked candidates (Admin only).
+    Deleting asks for confirmation first (same as deleting one candidate)."""
+    action = request.POST.get("action", "")
+    raw = request.POST.getlist("sel")
+    selected = selected_sr_nos(raw)
+    back = _bulk_return_url(request)
+    to_list = lambda good=None, bad=None: redirect(f"{back}{'&' if '?' in back else '?'}n={notices.stash(good, bad)}")
+
+    if not selected:
+        return to_list(bad=["Tick at least one candidate first. Nothing was changed."])
+    people = [p for p in (data_store.get_candidate(sr_no) for sr_no in selected) if p is not None]
+    if not people:
+        return to_list(bad=["The ticked candidates no longer exist. Nothing was changed."])
+
+    if action in ("interview_status", "final_status"):
+        value = clean_status_value(action, request.POST.get(action, ""))
+        if value is None:
+            return to_list(bad=["That status is not allowed. Nothing was changed."])
+        label = STATUS_FIELDS[action][0]
+        changed, same = 0, 0
+        for person in people:
+            if person[action] == value:
+                same += 1
+                continue
+            data_store.update_candidate(person["sr_no"], {action: value})
+            changes = {action: {"old": person[action], "new": value}}
+            audit.record(request, "candidate_status",
+                         f"{person['name']}: {label} {person[action]} \u2192 {value} (bulk)",
+                         sr_no=person["sr_no"], target=person["name"], changes=changes)
+            changed += 1
+        if not changed:
+            return to_list([f"{label} is already {value} for the {len(people)} ticked candidate{'s' if len(people) != 1 else ''}."])
+        extra = f" ({same} already {value})" if same else ""
+        return to_list([f"Bulk update: {label} set to {value} for {changed} candidate{'s' if changed != 1 else ''}{extra}."])
+
+    if action == "delete":
+        if settings.AUTH_ENABLED and not is_admin(request.user):
+            raise PermissionDenied("Your role does not allow this action.")
+        if request.POST.get("confirmed") != "1":
+            docs = documents.counts_by_candidate()
+            return render(request, "tracker/candidates_bulk_delete.html", {
+                "page_title": f"Delete {len(people)} candidate{'s' if len(people) != 1 else ''}",
+                "active_nav": "candidates",
+                "people": [{**p, "doc_count": docs.get(p["sr_no"], 0)} for p in people],
+                "selected": [p["sr_no"] for p in people],
+                "next_url": back,
+            })
+        deleted = 0
+        for person in people:
+            sr_no = person["sr_no"]
+            data_store.delete_candidate(sr_no)
+            removed_docs = documents.delete_all_for_candidate(sr_no)
+            text = f"{person['name']} (Sr. No. {sr_no})"
+            text += f" and {removed_docs} document{'s' if removed_docs != 1 else ''}" if removed_docs else ""
+            audit.record(request, "candidate_delete", f"Bulk delete: {text}", sr_no=sr_no, target=person["name"])
+            deleted += 1
+        return to_list([f"Deleted {deleted} candidate{'s' if deleted != 1 else ''}."])
+
+    return to_list(bad=["That bulk action is not known. Nothing was changed."])
 #-------------- End of the code ------------------------------
 
 
@@ -240,6 +326,7 @@ def candidate_delete(request, sr_no):
         removed_docs = documents.delete_all_for_candidate(sr_no)
         text = f"Candidate deleted: {person['name']} (Sr. No. {sr_no})"
         text += f" and {removed_docs} document{'s' if removed_docs != 1 else ''}." if removed_docs else "."
+        audit.record(request, "candidate_delete", text.rstrip("."), sr_no=sr_no, target=person["name"])
         return redirect(f"{reverse('tracker:candidates')}?n={notices.stash([text])}")
 
     return render(request, "tracker/candidate_delete.html", {
@@ -304,6 +391,8 @@ def candidates_import_confirm(request):
             to_save.append(row)
     if to_save:
         data_store.add_candidates(to_save)
+        audit.record(request, "import_add", f"{len(to_save)} candidate{'s' if len(to_save) != 1 else ''} added"
+                     + (f", {skipped} skipped" if skipped else ""))
     import_export.delete_staged(token)
     return redirect(f"{reverse('tracker:candidates')}?imported={len(to_save)}&skipped={skipped}")
 #-------------- End of the code ------------------------------
@@ -360,10 +449,19 @@ def _save_documents(request, sr_no):
         try:
             record = documents.add_document(sr_no, request.POST.get(f"doc_type_{number}", ""),
                                             request.POST.get(f"doc_title_{number}", ""), uploaded)
+        except documents.DocumentRefused as refusal:
+            bad.append(str(refusal))
+            action = "document_infected" if refusal.status == "infected" else "document_scan_error"
+            audit.record(request, action, f"{refusal.filename or uploaded.name}: {refusal.detail or refusal.status}"[:300], sr_no=sr_no)
+            if refusal.status == "infected":
+                logger.warning("Virus scan refused an uploaded document for Sr. No. %s: %s (%s)",
+                               sr_no, refusal.filename or "?", refusal.detail or "infected")
+            continue
         except ValueError as problem:
             bad.append(str(problem))
             break
         good.append(f"Document saved: {record['doc_type']} - {record['title']}.")
+        audit.record(request, "document_add", f"{record['doc_type']} - {record['title']}", sr_no=sr_no)
     return good, bad
 #-------------- End of the code ------------------------------
 
@@ -386,6 +484,7 @@ def candidate_detail(request, sr_no):
         "person": person,
         "fields": build_candidate_detail(person),
         "docs": documents.list_documents(sr_no),
+        "history": audit.for_candidate(sr_no),
         "notices_good": good,
         "notices_bad": bad,
         **_document_context(),
@@ -425,6 +524,7 @@ def document_delete(request, sr_no, doc_id):
     """Delete one document (the file and its entry)."""
     removed = documents.delete_document(sr_no, doc_id)
     if removed:
+        audit.record(request, "document_delete", f"{removed['doc_type']} - {removed['title']}", sr_no=sr_no)
         token = notices.stash([f"Document deleted: {removed['doc_type']} - {removed['title']}."])
     else:
         token = notices.stash(bad=["That document was not found. It may already have been deleted."])
@@ -471,6 +571,10 @@ def interview_update(request, sr_no):
         token = notices.stash(bad=[f"{person['name']} was not updated: {message}" for message in errors.values()])
     else:
         data_store.update_candidate(sr_no, clean)
+        changes = audit.diff(person, clean, fields=("interview_date", "interview_status", "interviewer", "final_status"))
+        audit.record(request, "interview_update",
+                     f"{person['name']}: {audit.summarize(changes) or 'no visible change'}",
+                     sr_no=sr_no, target=person["name"], changes=changes)
         token = notices.stash([
             f"Interview updated: {person['name']} - {clean['interview_date'].strftime('%d %b %Y')}, "
             f"{clean['interview_status']}, final status {clean['final_status']}."])
@@ -498,6 +602,9 @@ def candidate_status(request, sr_no):
             token = notices.stash([f"{person['name']}: {label} is already {value}."])
         else:
             data_store.update_candidate(sr_no, {field: value})
+            changes = {field: {"old": person[field], "new": value}}
+            audit.record(request, "candidate_status", f"{person['name']}: {label} {person[field]} \u2192 {value}",
+                         sr_no=sr_no, target=person["name"], changes=changes)
             token = notices.stash([f"Status updated: {person['name']} - {label}: {person[field]} \u2192 {value}."])
     return redirect(f"{target}{'&' if '?' in target else '?'}n={token}")
 #-------------- End of the code ------------------------------
@@ -539,6 +646,7 @@ def master_add(request, kind):
         return _back_to_masters(field, bad=[error])
     if existed:
         return _back_to_masters(field, bad=[f"\u201c{value}\u201d already exists."])
+    audit.record(request, "master_add", f"{label}: {value}", target=value)
     return _back_to_masters(field, good=[f"{label} added: {value}."])
 
 
@@ -552,6 +660,8 @@ def master_rename(request, kind):
     if error:
         return _back_to_masters(field, bad=[error])
     label = masters.MASTER_LISTS[field]["label"]
+    audit.record(request, "master_rename", f"{label}: {old} \u2192 {data_store.clean_text(new)} ({changed} candidates)",
+                 target=data_store.clean_text(new), changes={"old": old, "new": data_store.clean_text(new)})
     return _back_to_masters(field, good=[f"{label} renamed: {old} \u2192 {data_store.clean_text(new)}"
                                          f" ({changed} candidate{'s' if changed != 1 else ''} updated)."])
 
@@ -566,6 +676,8 @@ def master_merge(request, kind):
     if error:
         return _back_to_masters(field, bad=[error])
     label = masters.MASTER_LISTS[field]["label"]
+    audit.record(request, "master_merge", f"{label}: {old} \u2192 {target} ({moved} candidates)",
+                 target=target, changes={"old": old, "new": target})
     return _back_to_masters(field, good=[f"{label} merged: {old} \u2192 {target} "
                                          f"({moved} candidate{'s' if moved != 1 else ''} moved, \u201c{old}\u201d removed)."])
 
@@ -579,6 +691,7 @@ def master_delete(request, kind):
     error = data_store.delete_option_value(field, old)
     if error:
         return _back_to_masters(field, bad=[error])
+    audit.record(request, "master_delete", f"{masters.MASTER_LISTS[field]['label']}: {old}", target=old)
     return _back_to_masters(field, good=[f"{masters.MASTER_LISTS[field]['label']} deleted: {old}."])
 #-------------- End of the code ------------------------------
 
@@ -606,6 +719,23 @@ def reports_export(request):
     data, headings, rows = report_logic.export_table(request.GET)
     content = import_export.write_table(kind, headings, rows, number_columns=(len(headings) - 1,))     # only the CTC column needs decimals
     return _download(content, kind, import_export.file_name(f"Report_{data['group']}", kind))
+#-------------- End of the code ------------------------------
+
+
+#-------------- Start Code for Activity page (Admin only) -----------------
+@require_roles("Admin")
+def activity(request):
+    """Who changed what: one searchable list of the recorded changes (newest first)."""
+    if not settings.AUTH_ENABLED:
+        return redirect("tracker:dashboard")
+    page = _whole_number(request.GET.get("page", "1")) or 1
+    data = audit.search(query=request.GET.get("q", ""), action=request.GET.get("action", ""), page=page)
+    return render(request, "tracker/activity.html", {
+        "page_title": "Activity",
+        "active_nav": "activity",
+        "data": data,
+        "actions": audit.ACTION_LABELS,
+    })
 #-------------- End of the code ------------------------------
 
 
@@ -637,9 +767,12 @@ def settings_page(request):
 def settings_save(request):
     """Save the four editable settings (nothing is saved while any value is wrong)."""
     values = {key: request.POST.get(key, "") for key in app_settings.DEFAULTS}
+    before = app_settings.load()
     clean, errors = app_settings.save(values)
     if errors:
         return _settings_page(request, values=values, errors=errors)
+    changes = audit.diff(before, clean)
+    audit.record(request, "settings_save", audit.summarize(changes) or "Saved with no change", changes=changes)
     token = notices.stash(["Settings saved."])
     return redirect(f"{reverse('tracker:settings')}?n={token}")
 
@@ -652,6 +785,7 @@ def settings_backup(request):
     backups.write_backup_zip(handle)
     handle.seek(0)
     name = f"RecruitmentTracker_data_{datetime.now():%Y-%m-%d_%H-%M-%S}.zip"
+    audit.record(request, "backup_zip", "Full backup zip downloaded")
     return FileResponse(handle, as_attachment=True, filename=name, content_type="application/zip")
 
 
@@ -664,12 +798,17 @@ def settings_sql_backup(request):
     try:
         result = sql_backup.run_backup()
     except sql_backup.BackupError as problem:
+        audit.record(request, "sql_backup", f"Failed: {problem}")
         token = notices.stash(bad=[str(problem)])
     else:
         label = "compressed" if result["compressed"] else "uncompressed"
-        token = notices.stash(good=[
-            f"SQL Server backup saved ({label}, {documents.human_size(result['size'])}): {result['path']}"
-        ])
+        removed = result.get("removed") or []
+        audit.record(request, "sql_backup", f"{result['path']} ({label})"
+                     + (f"; removed {len(removed)} old .bak file(s)" if removed else ""))
+        message = f"SQL Server backup saved ({label}, {documents.human_size(result['size'])}): {result['path']}"
+        if removed:
+            message += f" Removed {len(removed)} old backup file(s); newest {result.get('keep', sql_backup.keep_count())} kept."
+        token = notices.stash(good=[message])
     return redirect(f"{reverse('tracker:settings')}?n={token}")
 #-------------- End of the code ------------------------------
 
@@ -713,6 +852,8 @@ def users_page(request):
         )
         if errors:
             return _users_page(request, values=values, errors=errors)
+        audit.record(request, "user_add", f"{created.get_username()} ({user_accounts.role_label(created.profile.role)})",
+                     target=created.get_username())
         token = notices.stash([
             f"Login created: {created.get_username()} ({user_accounts.role_label(created.profile.role)}). "
             "They must choose a new password at first sign-in."
@@ -760,6 +901,9 @@ def user_edit(request, username):
         "role": request.POST.get("role", ""),
         "is_active": request.POST.get("is_active") == "1",
     }
+    before_profile = user_accounts.profile_of(account)
+    before = {"full_name": before_profile.full_name, "role": before_profile.role,
+              "active": "On" if account.is_active else "Off"}
     _user, errors = user_accounts.update_account(
         account,
         values["role"],
@@ -771,6 +915,13 @@ def user_edit(request, username):
     )
     if errors:
         return _user_form(request, account, values=values, errors=errors)
+    after = {"full_name": account.profile.full_name, "role": account.profile.role,
+             "active": "On" if account.is_active else "Off"}
+    changes = audit.diff(before, after)
+    if request.POST.get("password1"):
+        changes["password"] = {"old": "Set", "new": "Reset"}
+    audit.record(request, "user_edit", audit.summarize(changes) or "Saved with no change",
+                 target=account.get_username(), changes=changes)
     token = notices.stash([f"Login updated: {account.get_username()}."])
     return redirect(f"{reverse('tracker:users')}?n={token}")
 #-------------- End of the code ------------------------------
