@@ -15,6 +15,7 @@ python tools/changelog_add.py Added "Candidates page created"
 |---|---|
 
 <!-- NEW ENTRIES GO BELOW THIS LINE (newest first) -->
+- **2026-12-18 12:04** | **Changed** | PR #5 merged (Office field, indexes/snapshot v2, .bak retention, bulk actions, report comparison, optional virus scan hook); main syncs the hardening branch
 - **2026-12-18 12:02** | **Added** | Optional virus scan hook: RT_AV_SCAN_CMD, RT_AV_SCAN_TIMEOUT, RT_AV_FAIL_OPEN; Settings shows scanner state; infected refusals audited and logged
 - **2026-12-18 11:59** | **Added** | Optional virus scan hook for uploaded documents: RT_AV_SCAN_CMD runs set scanner before attach, exit 0 clean / 1 or detection text infected / other error refused unless RT_AV_FAIL_OPEN=1, RT_AV_SCAN_TIMEOUT 5-120 (default 30), Settings shows state, infected refusals audited and logged, tests/fake_av.sh
 - **2026-12-18 11:46** | **Added** | Reports: Compared with the previous period panel (same length of time just before the chosen period, same filters) showing eight key numbers with change; hidden for All dates and incomplete custom ranges

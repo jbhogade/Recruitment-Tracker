@@ -3,7 +3,7 @@
 Project guide for Claude (and any developer). Read this first.
 **Keep this file up to date after EVERY update** (see "Rules for working on this project" at the bottom).
 
-**Last updated:** 2026-12-18 (after: SQL backup retention and bulk actions on the Candidates list)
+**Last updated:** 2026-12-18 (after: SQL backup retention, bulk actions, report previous-period comparison and the optional virus scan hook)
 
 ---
 
@@ -238,6 +238,7 @@ Sidebar menu: Dashboard, Candidates, Interviews, Master Lists (URL /departments/
 - The repository holds the program only. `.gitignore` excludes `data/` (real candidates, documents, settings, daily copies = personal data), `Backups/`, `venv/`, `*.zip`, `.env`, `__pycache__/`; `.gitattributes` forces LF for text and CRLF for `.bat`. `check_conventions` verifies both files (and, if Git is installed, that `data/candidates.json` really is ignored). Never remove these lines; run `git status` before every commit.
 - **Credentials:** the user once pasted GitHub access tokens into the chat so Claude could push. Rules: use a token only for the task asked, through a temporary credential helper (never in a remote URL, in `.git/config`, in a file of the project, in the memory notes, or in a commit); delete the temporary files afterwards; remind the user to **revoke tokens that were shown in a chat** (GitHub > Settings > Developer settings > Personal access tokens). Never ask for tokens; the safe default is to give the user the commands (README section 5h).
 - Updates go to the repository as a branch + Pull Request and are merged only when the user asked for it; no force-push, no deleting files that are not part of the project.
+- **State (2026-12-18):** PR #5 merged `update-2026-12-15-hardening` into `main` (commit `5f24c83`): Office / Location field, indexes + snapshot v2, `.bak` retention (newest 14), bulk actions, report previous-period comparison, optional virus scan hook (`RT_AV_SCAN_CMD`). `main` passes 319 run_checks + 48 data + 104 auth checks on Python 3.10 / 3.11 / 3.12 (GitHub Actions). Still to confirm on the office PC: apply migrations `0006` / `0007`, real SQL Server `.bak` + retention, restore tool, browsing the new pages.
 - **State (2026-12-04):** the repository `jbhogade/Recruitment-Tracker` is **public** (recommend the user makes it private: GitHub > Settings > General > Danger Zone > Change visibility). First upload (2 commits "Add files via upload", 2026-10-25 / 27) was an early version. **Pull Request #1** (branch `update-2026-11-29`, merge commit `cc9975b`) brought it to v1.0: 79 files; `data/` (34 built-in demo candidates, no real people; checked) and `__pycache__` are no longer tracked but **remain in the history of the two earlier commits**. Removing them from history would need a history rewrite + force-push: do it only if the user asks. Files that belong to the user and are not part of the program (`Recruitment_Tracker.docx`, `Recruitment_Tracker_Updated - Copy.xlsx`) were left untouched.
 - A fine-grained token that can only read cannot push (HTTP 403); a classic token with the `repo` scope worked. A fresh anonymous clone of `main` passes the whole self-check (276 checks after Step 16). Every push / Pull Request is also checked automatically by GitHub Actions (`.github/workflows/checks.yml`).
 
