@@ -3,7 +3,7 @@
 Project guide for Claude (and any developer). Read this first.
 **Keep this file up to date after EVERY update** (see "Rules for working on this project" at the bottom).
 
-**Last updated:** 2026-12-18 (after: database indexes and restore consistency)
+**Last updated:** 2026-12-18 (after: SQL backup retention and bulk actions on the Candidates list)
 
 ---
 
@@ -52,6 +52,7 @@ A **local web portal for the company HR team** to record and track recruitment: 
 | 16 | Office / Location field: optional dropdown after Department, on forms, list, Import / Export / Template, Reports and Master Lists | **Code complete 2026-12-15** |
 | 17 | Database indexes on Candidate list / filter columns and AuditEntry time; snapshot v2 + atomic `restore_snapshot()`; restore tool confirmation and JSON document-list cleanup | **Code complete 2026-12-18** |
 | 18 | SQL Server `.bak` retention: newest `SQL_BACKUP_KEEP` (default 14) kept, older portal backups removed after a successful backup | **Code complete 2026-12-18** |
+| 19 | Bulk actions on the Candidates list: tick rows, bulk Interview / Final status (Admin / HR), bulk delete with confirmation (Admin only) | **Code complete 2026-12-18** |
 
 Sidebar menu: Dashboard, Candidates, Interviews, Master Lists (URL /departments/), Reports, Activity (Admin only), Users (Admin only) and Settings are all live.
 
@@ -124,7 +125,7 @@ Sidebar menu: Dashboard, Candidates, Interviews, Master Lists (URL /departments/
 - **Delete** (`/candidates/<Sr. No.>/delete/`): GET shows a confirmation page (all details + the documents that will go); only a POST with the CSRF token deletes. It removes the candidate and every document (files, folder, list entries). Hard delete, no undo.
 - **Sr. No. is never reused:** `data/candidates.json` keeps `next_sr_no` (only grows; older files without it are handled), so a deleted number cannot point to a new person or to old document folders.
 - Messages after Edit / Delete use one-time notices (`notices.py`). Edit uses `data_store.update_candidate`; Delete uses `data_store.delete_candidate`.
-- Not built (not asked): bulk delete, an in-portal restore button (restore stays a tool), change history was added in Step 15.
+- Not built (not asked): an in-portal restore button (restore stays a tool); change history was added in Step 15; bulk actions were added in Step 19 (see below).
 
 **Page width (all pages)** (user request: only the Candidates page looked good)
 - **Every page uses the full width of the screen** with the same 24 px side space on the title bar and the content (`.content` / `.topbar` in `base.css`). There is no 1280 px cap and no page-specific "wide" switch any more (the earlier cap left a blank strip on the right of every page except Candidates on screens wider than about 1580 px).
@@ -137,7 +138,7 @@ Sidebar menu: Dashboard, Candidates, Interviews, Master Lists (URL /departments/
 - Operations (all POST, CSRF, one-time notice afterwards): **Add** (same as the + button, spelling variants refused), **Rename** (changes ALL candidates that use it and the options.json entry; an existing name is refused: use Merge; case-only rename allowed), **Merge** into another existing name (moves all candidates, removes the old name; JavaScript asks for confirmation), **Delete** (only if NO candidate uses the name).
 - **Protected name:** the source `Employee Referral` cannot be renamed, merged away, merged into, or deleted (`data_store._is_protected`, shown as a note in its Manage row), because it switches on the Referred By rule.
 - Functions: `data_store.rename_option_value / merge_option_values / delete_option_value` work for any list in `OPTION_FIELDS`; the page lists are `MASTER_LISTS` / `TABS` in `masters.py` (add a line + a tab entry for one more list).
-- The Candidates list has **Position**, **Education** and **Office / Location** filters and an **Interview date from / to** range (`date_from`, `date_to`; wrong dates are ignored; the range also applies to Export). Not built: stored department-position relationship, bulk actions, history of renames.
+- The Candidates list has **Position**, **Education** and **Office / Location** filters and an **Interview date from / to** range (`date_from`, `date_to`; wrong dates are ignored; the range also applies to Export). Not built: stored department-position relationship, history of renames. Bulk actions added in Step 19 (see below).
 
 **Reports** (`/reports/`, logic in `tracker/reports.py`)
 - **Period** (by interview date): All dates, This month, Last month, Last 30 days, This quarter, This year, Custom dates (from / to; from after to = message and all dates). **Filters:** department, office, source. Everything is in the web address (bookmarkable).
@@ -151,7 +152,14 @@ Sidebar menu: Dashboard, Candidates, Interviews, Master Lists (URL /departments/
 - Rows are roomier (`.cand-table` padding / 15 px text). The Sr. No. and Candidate Name columns stay at the left and the **Actions** column stays at the right while the table is scrolled sideways (sticky).
 - **Actions** button on every row opens ONE shared menu (`#row-menu`, `static/js/candidates.js`): View details, Edit candidate, Documents (count), **Interview Status** (4 choices), **Final Status** (5 choices), Delete candidate. The menu is `position: fixed` and placed by JavaScript (below, else above, else beside the button) so the table's scroll area never cuts it off; Esc / arrows / outside click / scroll close it. Without JavaScript the plain Edit / Delete links in the cell stay visible.
 - **Quick status change:** choosing a status posts to `POST /candidates/<Sr. No.>/status/` (`candidate_status`): only `interview_status` or `final_status`, value checked by `clean_status_value`; nothing else changes; returns to the same list page (search / filters / page kept; `next` must start with `/candidates/` or `/interviews/`); result in a one-time notice ("old -> new"). The two statuses are NOT linked automatically (for example setting Final Status to Joined does not change Interview Status).
-- Not built (not asked): rows-per-page choice, collapsing the filter panel, bulk status change.
+- Not built (not asked): collapsing the filter panel. Bulk status change / bulk delete added in Step 19 (see below).
+
+**Bulk actions on the Candidates list** (Step 19, 2026-12-18; spec `docs/superpowers/specs/2026-12-18-bulk-actions-design.md`)
+- Every row has a tick box (`name="sel"`, value = Sr. No.); the heading box ticks all rows on the page (shown only with JavaScript). Ticked rows are kept in the web address (`?sel=1&sel=3`), so reload and pagination links keep them; `selected_sr_nos()` in `tracker/services.py` reads them safely (digits only, no repeats).
+- Bulk bar above the table (Admin / HR only; a Viewer gets no form, no boxes and 403 on the POST): **Set interview status**, **Set final status** (validated by `clean_status_value`), **Delete selected** (Admin only).
+- `POST /candidates/bulk/` (`views.candidates_bulk`, CSRF, `@require_roles("Admin","HR")`): `action` = `interview_status` / `final_status` / `delete`, `sel` list, `next` (must start with `/candidates/`; `sel` and `n` are stripped before returning). Status change updates every ticked row that differs, counts rows already at the value, writes one `candidate_status` audit entry per row with "(bulk)". Delete without `confirmed=1` shows `candidates_bulk_delete.html` (ticked candidates + document counts, red button posts `confirmed=1` + `sel`); with confirmation it deletes each candidate and its documents (`documents.delete_all_for_candidate`), writes one `candidate_delete` audit entry per row ("Bulk delete: ..."), and never lowers the Sr. No. counter. Empty selection / unknown action / invalid status / missing rows give a clear message and change nothing.
+- Delete permission is checked explicitly with `is_admin(request.user)` (so `RT_AUTH=0` allows it); HR gets 403 on bulk delete.
+- `tests/run_checks.py` `check_list` and `tests/db_checks.py` `check_auth` cover the bulk flows (tick persistence, status, delete confirm/cancel/CSRF, roles, viewer markup).
 
 **Interviews page** (`/interviews/`, logic in `tracker/interviews.py`)
 - Two views: **Agenda** (grouped by day, 40 per page) and **Calendar** (one month, Monday first, up to 3 names per day then "+n more", day number links to that day's agenda). Filters (interviewer, department, interview status) apply to both.
@@ -282,9 +290,9 @@ Recruitment_Tracker_v1-0/
 |   |-- context_processors.py   theme list + access flags + display_name for every page
 |-- templates/     base.html, 404.html, 500.html (stand-alone), 403_csrf.html (stand-alone),
 |                  partials/ (_sidebar, _topbar, _option_field, _document_rows, _document_row),
-|                  tracker/ (dashboard, candidates, candidate_form [Add + Edit], candidate_detail, candidate_delete, candidates_import, interviews, departments [Master Lists], reports, activity [Admin change history], settings, data_error, login [sign-in], password_change [old address, redirects to Profile], db_error [database down], users [Admin logins list and add], user_form [edit one login], profile [own Full Name and password])
+|                  tracker/ (dashboard, candidates, candidate_form [Add + Edit], candidate_detail, candidate_delete, candidates_bulk_delete, candidates_import, interviews, departments [Master Lists], reports, activity [Admin change history], settings, data_error, login [sign-in], password_change [old address, redirects to Profile], db_error [database down], users [Admin logins list and add], user_form [edit one login], profile [own Full Name and password])
 |-- static/css/    themes.css (colours), base.css (shared), dashboard.css, candidates.css, forms.css, detail.css, interviews.css, masters.css, reports.css, settings.css, login.css, users.css, profile.css
-|-- static/js/     theme.js, candidates.js (filters, Export menus, Actions menu), option_adder.js (+ button, Referred By), documents.js (document rows, delete confirm), interviews.js (Update form, filters), masters.js (Manage rows, search, confirmations), reports.js (custom dates, print, auto-apply), settings.js (reset theme)
+|-- static/js/     theme.js, candidates.js (filters, Export menus, Actions menu, bulk selection), option_adder.js (+ button, Referred By), documents.js (document rows, delete confirm), interviews.js (Update form, filters), masters.js (Manage rows, search, confirmations), reports.js (custom dates, print, auto-apply), settings.js (reset theme)
 |-- tests/         run_checks.py (self-check of the whole portal), db_checks.py (SQL storage + login roles + activity trail on a temporary SQLite)
 |-- .github/workflows/checks.yml   GitHub Actions: run tests/run_checks.py on every push / pull request
 |-- tools/         create_database.py (creates the SQL Server database, saves its address), changelog_add.py, reset_demo_data.py, backup_data.py (zip of data + documents + DB export), restore_backup.py (from a DB export / daily copy)

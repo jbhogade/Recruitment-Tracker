@@ -405,6 +405,30 @@ def check_auth():
     check(failed.status_code == 302 and "SQL Server could not create the backup" in failed_text,
           "a failed backup shows the problem instead of a crash")
 
+    # ---- Bulk actions (status: Admin + HR; delete: Admin only) ----
+    bulk_form = {"action": "final_status", "final_status": "On Hold", "sel": ["1", "2"]}
+    check(viewer_client.post("/candidates/bulk/", bulk_form, **host).status_code == 403,
+          "a Viewer cannot use bulk actions")
+    check(hr_client.post("/candidates/bulk/", bulk_form, **host).status_code == 302
+          and ds.get_candidate(1)["final_status"] == "On Hold"
+          and ds.get_candidate(2)["final_status"] == "On Hold",
+          "Operator (HR) can change the status of ticked candidates")
+    delete_form = {"action": "delete", "sel": ["1", "2"], "confirmed": "1"}
+    check(hr_client.post("/candidates/bulk/", delete_form, **host).status_code == 403
+          and ds.get_candidate(1) is not None,
+          "Operator (HR) cannot bulk delete candidates")
+    check(viewer_client.post("/candidates/bulk/", delete_form, **host).status_code == 403,
+          "Viewer cannot bulk delete candidates")
+    check(admin_client.post("/candidates/bulk/", delete_form, **host).status_code == 302
+          and ds.get_candidate(1) is None and ds.get_candidate(2) is None,
+          "Admin can bulk delete ticked candidates")
+    check("Set interview status" in (hr_client.get("/candidates/", **host).content.decode())
+          and "Delete selected" not in (hr_client.get("/candidates/", **host).content.decode())
+          and "Delete selected" in (admin_client.get("/candidates/", **host).content.decode()),
+          "bulk delete is shown to the Admin only")
+    check("data-bulk-form" not in (viewer_client.get("/candidates/", **host).content.decode()),
+          "a Viewer gets no bulk action form on the Candidates list")
+
     check("Operator (HR)" in hr_client.get("/", **host).content.decode(), "HR is shown as Operator (HR)")
     check("Viewer Only / Auditor" in viewer_client.get("/", **host).content.decode(), "Viewer is shown as Viewer Only / Auditor")
 

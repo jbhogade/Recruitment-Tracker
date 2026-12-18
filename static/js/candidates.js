@@ -150,3 +150,51 @@
   }, true);
 })();
 //-------------- End of the code ------------------------------
+
+
+//-------------- Start Code for Bulk actions (tick rows, select all on the page) -----------------
+(function () {
+  "use strict";
+
+  var form = document.querySelector("[data-bulk-form]");
+  if (!form) { return; }
+  var all = form.querySelector("[data-bulk-all]");
+  var boxes = Array.prototype.slice.call(form.querySelectorAll("[data-bulk-check]"));
+  var count = form.querySelector("[data-bulk-count]");
+  if (!boxes.length) { return; }
+
+  // JavaScript works: show the "select all rows on this page" box in the heading.
+  if (all) { all.hidden = false; }
+
+  function refresh() {
+    var ticked = boxes.filter(function (box) { return box.checked; });
+    if (count) {
+      count.textContent = ticked.length
+        ? ticked.length + " selected"
+        : "Tick rows to change them together";
+    }
+    if (all) {
+      all.checked = ticked.length === boxes.length;
+      all.indeterminate = ticked.length > 0 && ticked.length < boxes.length;
+    }
+  }
+
+  boxes.forEach(function (box) { box.addEventListener("change", refresh); });
+  if (all) {
+    all.addEventListener("change", function () {
+      boxes.forEach(function (box) { box.checked = all.checked; });
+      refresh();
+    });
+  }
+
+  // Choosing a status / delete with no row ticked: explain instead of sending an empty form.
+  form.addEventListener("submit", function (event) {
+    var ticked = boxes.filter(function (box) { return box.checked; });
+    if (ticked.length) { return; }
+    event.preventDefault();
+    if (count) { count.textContent = "Tick at least one row first."; }
+  });
+
+  refresh();
+})();
+//-------------- End of the code ------------------------------

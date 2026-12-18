@@ -427,7 +427,21 @@ def build_candidates_context(params, today=None):
         "default_per_page": standard,
         "has_filters": bool(query or active),
         "filter_count": len(active) + (1 if query else 0),
+        "selected_sr_nos": selected_sr_nos(params.getlist("sel") if hasattr(params, "getlist") else []),
     }
+#-------------- End of the code ------------------------------
+
+
+#-------------- Start Code for Candidates page: bulk selection helpers -----------------
+def selected_sr_nos(raw_values):
+    """Sr. No. of the ticked rows on the Candidates list, in the order given and without repeats.
+    Anything that is not a whole number is ignored (safe reading of the web address)."""
+    result = []
+    for value in raw_values or []:
+        text = str(value).strip()
+        if text.isdigit() and 1 <= len(text) < 7 and int(text) not in result:
+            result.append(int(text))
+    return result
 #-------------- End of the code ------------------------------
 
 

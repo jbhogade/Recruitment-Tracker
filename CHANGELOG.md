@@ -15,6 +15,7 @@ python tools/changelog_add.py Added "Candidates page created"
 |---|---|
 
 <!-- NEW ENTRIES GO BELOW THIS LINE (newest first) -->
+- **2026-12-18 11:39** | **Added** | Candidates list bulk actions: tick boxes, select all on this page, bulk Interview / Final status change (Admin / HR), bulk delete with confirmation page (Admin only), tests and docs
 - **2026-12-18 11:08** | **Added** | SQL Server .bak retention: keep the newest 14 backups (SQL_BACKUP_KEEP), remove older portal .bak files after a successful backup, report removed count
 - **2026-12-18 10:44** | **Changed** | Snapshot v2 + atomic restore_snapshot(): keeps next Sr. No., dropdown values and document rows; restore tool asks YES and reports skipped files; JSON fallback prunes orphan document-list rows
 - **2026-12-18 10:44** | **Added** | Database indexes on Candidate list / filter columns and AuditEntry time (migration 0007)

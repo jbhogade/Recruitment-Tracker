@@ -23,6 +23,8 @@ urlpatterns = [
     path("candidates/", views.candidates, name="candidates"),
     # Add candidate form
     path("candidates/add/", views.candidate_add, name="candidate_add"),
+    # Bulk action on ticked rows of the Candidates list (status change or delete)
+    path("candidates/bulk/", views.candidates_bulk, name="candidates_bulk"),
     # Candidate details + documents (CV, certificates ...)
     path("candidates/<int:sr_no>/", views.candidate_detail, name="candidate_detail"),
     path("candidates/<int:sr_no>/edit/", views.candidate_edit, name="candidate_edit"),

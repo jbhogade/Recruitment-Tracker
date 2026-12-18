@@ -113,13 +113,13 @@ Recruitment_Tracker_v1-0/
 |   |-- 404.html, 500.html, 403_csrf.html   Friendly "not found", "something went wrong", "form expired" pages
 |   |-- partials/              _sidebar, _topbar, _option_field (dropdown with + button), _document_rows / _document_row (file upload rows)
 |   |-- tracker/               dashboard, candidates, candidate_form (Add and Edit), candidate_detail, candidate_delete,
-|                              candidates_import, interviews, departments (Master Lists), reports, activity (Admin change history), settings, data_error,
+|                              candidates_bulk_delete (confirm several deletes), candidates_import, interviews, departments (Master Lists), reports, activity (Admin change history), settings, data_error,
 |                              login (sign-in page), password_change (old address, redirects to Profile), db_error (SQL Server not reachable),
 |                              users (Admin logins list and add), user_form (edit one login), profile (own Full Name and password)
 |-- static/
 |   |-- css/                   themes.css (colours), base.css (shared), and one file per page type:
 |   |                          dashboard, candidates, forms, detail, interviews, masters, reports, settings, login, users, profile
-|   |-- js/                    theme.js (theme switcher), candidates.js (filters, menus, Actions menu), option_adder.js (+ button, Referred By),
+|   |-- js/                    theme.js (theme switcher), candidates.js (filters, menus, Actions menu, bulk selection), option_adder.js (+ button, Referred By),
 |                              documents.js (document rows), interviews.js (Update form), masters.js (Manage rows, search), reports.js (custom dates, print), settings.js (reset theme)
 |-- data/                      Created automatically. BACK UP THIS FOLDER (tools/backup_data.py)
 |   |-- candidates.json, options.json, app_settings.json   JSON fallback data and the Settings page values
@@ -246,6 +246,7 @@ Candidates, dropdown choices and the document list are rows in the SQL Server da
 - **Edit:** on the Candidates list use **Actions > Edit candidate**, or open the candidate's details page and press **Edit candidate**. The form is the Add form, filled in. Change anything except Sr. No. and press **Save changes**. Documents are managed on the details page.
 - **Protection against overwriting:** if another HR user changes the same candidate (for example an interview update) while you have the form open, your save is refused with a message and your typed text stays on screen. Open the candidate again and repeat your change.
 - **Delete:** **Actions > Delete candidate** (list) or **Delete candidate** (details page) opens a confirmation page that shows the candidate and every document that will be deleted. Only the red button **Yes, delete this candidate** deletes. **This cannot be undone** (back up the `data` folder regularly).
+- **Bulk actions:** tick the boxes at the left of several rows (the heading box ticks every row on the page) and use the bar above the table: **Set interview status**, **Set final status** (Admin / HR) or **Delete selected** (Admin only, with a confirmation page listing the ticked candidates and their documents). The ticked rows stay ticked in the address (`?sel=...`), so a reload keeps them; unticked rows are never changed. A row that already has the chosen status is counted as "already" and not rewritten.
 - A deleted candidate's Sr. No. is never given to a new candidate.
 
 ## 5b. Interviews page

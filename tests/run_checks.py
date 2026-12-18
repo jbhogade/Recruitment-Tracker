@@ -209,6 +209,41 @@ def check_list():
         post("/candidates/1/status/", {"field": field, "value": value})
     ok(ds.get_candidate(1) == before, "only the two statuses can be changed this way")
     ok("evil" not in post("/candidates/1/status/", {"field": "final_status", "value": "Joined", "next": "http://evil.com/"})["Location"], "no redirect to another website")
+    # bulk actions
+    ok('name="sel"' in html and "data-bulk-form" in html and "Set interview status" in html
+       and "Delete selected" in html and "bulk__all" in html, "Candidates list has tick boxes and bulk actions")
+    ticked = page("/candidates/?sel=1&sel=3")
+    ok(ticked.count('name="sel"') == 15 and ticked.count(" checked>") == 2
+       and 'value="2"' in ticked, "ticked rows stay ticked after a reload")
+    response = post("/candidates/bulk/", {"action": "final_status", "final_status": "Selected",
+                                          "sel": ["1", "2"], "next": "/candidates/?department=IT"})
+    ok(ds.get_candidate(1)["final_status"] == "Selected" and ds.get_candidate(2)["final_status"] == "Selected"
+       and ds.get_candidate(3)["final_status"] != "Selected", "bulk status change updates every ticked candidate only")
+    ok(response["Location"].startswith("/candidates/?department=IT&n=")
+       and "Bulk update" in follow(response), "bulk status change returns to the same filtered list with a message")
+    response = post("/candidates/bulk/", {"action": "interview_status", "interview_status": "Completed",
+                                          "sel": ["1"], "next": "/candidates/"})
+    ok(ds.get_candidate(1)["interview_status"] == "Completed" and ds.get_candidate(1)["final_status"] == "Selected",
+       "bulk interview status changes only the interview status")
+    r = post("/candidates/bulk/", {"action": "final_status", "final_status": "Selected", "sel": ["1"]})
+    ok("already Selected" in follow(r), "a bulk change with no difference says so")
+    r = post("/candidates/bulk/", {"action": "final_status", "final_status": "Hired", "sel": ["1"]})
+    ok(ds.get_candidate(1)["final_status"] == "Selected" and "not allowed" in follow(r), "a bulk status outside the list is refused")
+    r = post("/candidates/bulk/", {"action": "final_status", "final_status": "Joined", "sel": []})
+    ok("Tick at least one candidate" in follow(r) and ds.get_candidate(1)["final_status"] == "Selected",
+       "a bulk change with nothing ticked changes nothing")
+    r = post("/candidates/bulk/", {"action": "delete", "sel": ["1", "2"], "next": "/candidates/?q=zz"})
+    ok(r.status_code == 200 and "Delete 2 candidates?" in r.content.decode() and ds.get_candidate(1) is not None
+       and ds.get_candidate(2) is not None, "bulk delete asks for confirmation in the browser first")
+    documents.add_document(1, "CV / Resume", "cv", Upload("cv.pdf", PDF))
+    data = {"action": "delete", "confirmed": "1", "sel": ["1", "2"], "next": "/candidates/?q=zz"}
+    r = post("/candidates/bulk/", data)
+    ok(ds.get_candidate(1) is None and ds.get_candidate(2) is None and ds.get_candidate(3) is not None
+       and "Deleted 2 candidates." in follow(r) and r["Location"].startswith("/candidates/?q=zz&n="),
+       "confirmed bulk delete removes the ticked candidates, their documents and returns to the list")
+    ok(Client(enforce_csrf_checks=True).post("/candidates/bulk/", data, **HOST).status_code == 403,
+       "bulk delete without security token is refused")
+    ok(get("/candidates/bulk/").status_code == 405, "bulk actions only accept a form post")
 #-------------- End of the code ------------------------------
 
 

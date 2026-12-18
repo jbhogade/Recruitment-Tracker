@@ -11,6 +11,7 @@ from datetime import datetime
 
 from django.conf import settings
 from django.contrib.auth import update_session_auth_hash
+from django.core.exceptions import PermissionDenied
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
@@ -18,13 +19,13 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
 from . import app_settings, audit, backups, data_store, documents, import_export, interviews as interview_schedule, masters, notices, profile as own_profile, reports as report_logic, sql_backup, system_info, users as user_accounts
-from .access import require_roles
+from .access import is_admin, require_roles
 from .candidate_rules import (OPTION_FIELDS, REFERRAL_SOURCE, STATUS_FIELDS, clean_candidate, clean_interview_update,
                               clean_status_value)
 from .dummy_data import FINAL_STATUSES, INTERVIEW_STATUSES
 from .candidate_rules import EXPERIENCE_TYPES
 from .file_io import FORMATS
-from .services import _ctc_text, build_candidate_detail, build_candidates_context, build_dashboard_context, select_candidates
+from .services import _ctc_text, build_candidate_detail, build_candidates_context, build_dashboard_context, select_candidates, selected_sr_nos
 #-------------- End of the code ------------------------------
 
 
@@ -232,6 +233,81 @@ def candidate_edit(request, sr_no):
         token = notices.stash([f"Candidate updated: {clean['name']} (Sr. No. {sr_no})."])
         return redirect(f"{reverse('tracker:candidate_detail', args=[sr_no])}?n={token}")
     return _render_form(request, values, errors, person, version=version, form_error=form_error)
+#-------------- End of the code ------------------------------
+
+
+#-------------- Start Code for Bulk actions on the Candidates list -----------------
+def _bulk_return_url(request):
+    """Same Candidates list page (search / filters / sort kept), with the ticked rows and old message removed."""
+    target = _safe_return_url(request, prefixes=("/candidates/",), default="tracker:candidates")
+    from urllib.parse import parse_qsl, urlencode, urlsplit
+    parts = urlsplit(target)
+    keep = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if k not in ("sel", "n")]
+    return parts.path + ("?" + urlencode(keep) if keep else "")
+
+
+@require_POST
+@require_roles("Admin", "HR")
+def candidates_bulk(request):
+    """Change the status of many ticked candidates at once, or delete the ticked candidates (Admin only).
+    Deleting asks for confirmation first (same as deleting one candidate)."""
+    action = request.POST.get("action", "")
+    raw = request.POST.getlist("sel")
+    selected = selected_sr_nos(raw)
+    back = _bulk_return_url(request)
+    to_list = lambda good=None, bad=None: redirect(f"{back}{'&' if '?' in back else '?'}n={notices.stash(good, bad)}")
+
+    if not selected:
+        return to_list(bad=["Tick at least one candidate first. Nothing was changed."])
+    people = [p for p in (data_store.get_candidate(sr_no) for sr_no in selected) if p is not None]
+    if not people:
+        return to_list(bad=["The ticked candidates no longer exist. Nothing was changed."])
+
+    if action in ("interview_status", "final_status"):
+        value = clean_status_value(action, request.POST.get(action, ""))
+        if value is None:
+            return to_list(bad=["That status is not allowed. Nothing was changed."])
+        label = STATUS_FIELDS[action][0]
+        changed, same = 0, 0
+        for person in people:
+            if person[action] == value:
+                same += 1
+                continue
+            data_store.update_candidate(person["sr_no"], {action: value})
+            changes = {action: {"old": person[action], "new": value}}
+            audit.record(request, "candidate_status",
+                         f"{person['name']}: {label} {person[action]} \u2192 {value} (bulk)",
+                         sr_no=person["sr_no"], target=person["name"], changes=changes)
+            changed += 1
+        if not changed:
+            return to_list([f"{label} is already {value} for the {len(people)} ticked candidate{'s' if len(people) != 1 else ''}."])
+        extra = f" ({same} already {value})" if same else ""
+        return to_list([f"Bulk update: {label} set to {value} for {changed} candidate{'s' if changed != 1 else ''}{extra}."])
+
+    if action == "delete":
+        if settings.AUTH_ENABLED and not is_admin(request.user):
+            raise PermissionDenied("Your role does not allow this action.")
+        if request.POST.get("confirmed") != "1":
+            docs = documents.counts_by_candidate()
+            return render(request, "tracker/candidates_bulk_delete.html", {
+                "page_title": f"Delete {len(people)} candidate{'s' if len(people) != 1 else ''}",
+                "active_nav": "candidates",
+                "people": [{**p, "doc_count": docs.get(p["sr_no"], 0)} for p in people],
+                "selected": [p["sr_no"] for p in people],
+                "next_url": back,
+            })
+        deleted = 0
+        for person in people:
+            sr_no = person["sr_no"]
+            data_store.delete_candidate(sr_no)
+            removed_docs = documents.delete_all_for_candidate(sr_no)
+            text = f"{person['name']} (Sr. No. {sr_no})"
+            text += f" and {removed_docs} document{'s' if removed_docs != 1 else ''}" if removed_docs else ""
+            audit.record(request, "candidate_delete", f"Bulk delete: {text}", sr_no=sr_no, target=person["name"])
+            deleted += 1
+        return to_list([f"Deleted {deleted} candidate{'s' if deleted != 1 else ''}."])
+
+    return to_list(bad=["That bulk action is not known. Nothing was changed."])
 #-------------- End of the code ------------------------------
 
 
