@@ -59,7 +59,17 @@ class Candidate(models.Model):
 
     class Meta:
         ordering = ["sr_no"]
-        indexes = [models.Index(fields=["contact", "interview_date"])]
+        indexes = [
+            models.Index(fields=["contact", "interview_date"]),
+            models.Index(fields=["education"], name="tracker_cand_education_idx"),
+            models.Index(fields=["department"], name="tracker_cand_department_idx"),
+            models.Index(fields=["office"], name="tracker_cand_office_idx"),
+            models.Index(fields=["position"], name="tracker_cand_position_idx"),
+            models.Index(fields=["source"], name="tracker_cand_source_idx"),
+            models.Index(fields=["interviewer"], name="tracker_cand_interviewer_idx"),
+            models.Index(fields=["referred_by"], name="tracker_cand_referred_idx"),
+            models.Index(fields=["interview_date"], name="tracker_cand_date_idx"),
+        ]
 
     def __str__(self):
         return f"#{self.sr_no} {self.name}"
@@ -178,6 +188,7 @@ class AuditEntry(models.Model):
         verbose_name = "Audit entry"
         verbose_name_plural = "Audit entries"
         indexes = [
+            models.Index(fields=["created_at"], name="tracker_audit_created_idx"),
             models.Index(fields=["action", "created_at"], name="tracker_audit_action_idx"),
             models.Index(fields=["sr_no", "created_at"], name="tracker_audit_sr_idx"),
         ]

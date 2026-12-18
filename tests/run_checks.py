@@ -586,6 +586,14 @@ def check_tools():
     result = run("restore_backup.py", answer="1\n")
     ok("Restored" in result.stdout and len(ds.get_candidates()) == 34 and (TEMP / "candidates.json.damaged").exists(), "restore_backup.py brings back the deleted candidate and keeps the replaced file")
     ok("Cancelled" in run("restore_backup.py", answer="\n").stdout and len(ds.get_candidates()) == 34, "restore_backup.py: pressing Enter cancels")
+    doc_list = TEMP / "documents.json"
+    saved_docs = json.loads(doc_list.read_text(encoding="utf-8"))
+    doc_list.write_text(json.dumps(saved_docs + [{"id": "ffffffffffffffff", "sr_no": 999,
+                                                  "doc_type": "Other", "title": "Orphan"}]), encoding="utf-8")
+    result = run("restore_backup.py", answer="1\n")
+    listing = {item.get("sr_no") for item in json.loads(doc_list.read_text(encoding="utf-8"))}
+    ok("document-list row(s) of missing candidates were removed" in result.stdout and 999 not in listing and 1 in listing,
+       "restore_backup.py removes document-list rows of candidates that are not in the restored file")
     ok("Cancelled" in run("reset_demo_data.py", answer="no\n").stdout and (TEMP / "candidates.json").exists(), "reset_demo_data.py: anything but YES cancels")
     post("/settings/save/", {"portal_name": "Temp", "team_name": "T", "default_theme": "dark", "rows_per_page": "15"})
     result = run("reset_demo_data.py", answer="YES\n")

@@ -10,15 +10,17 @@
 #-------------- Start Code for Imports -----------------
 import hashlib
 import json
+import os
 import re
-from datetime import date
+from datetime import date, datetime
 
+from django.conf import settings
 from django.db import IntegrityError, transaction
 
 from .candidate_rules import (DEFAULT_OPTIONS, OPTION_FIELDS, PLACEHOLDER_VALUES, REFERRAL_SOURCE,
                               clean_text)
 from .dummy_data import get_candidates as _demo_candidates
-from .models import Candidate, OptionValue, Sequence
+from .models import Candidate, Document, OptionValue, Sequence
 
 CANDIDATE_FIELDS = [
     "name", "education", "department", "office", "position", "experience", "contact",
@@ -302,15 +304,107 @@ def seed_demo():
     return len(add_candidates(rows))
 
 
-def export_snapshot():
-    """The whole candidate table in the JSON file shape (used by the backup tool)."""
-    people = list(Candidate.objects.all())
-    highest = max((p.sr_no for p in people), default=0)
+def _exported_document(item):
     return {
-        "version": 1,
-        "next_sr_no": highest + 1,
-        "candidates": [_saved(p) for p in people],
+        "id": item.id, "sr_no": item.candidate_id, "doc_type": item.doc_type, "title": item.title,
+        "original_name": item.original_name, "stored_name": item.stored_name, "ext": item.ext,
+        "size": item.size, "uploaded_at": item.uploaded_at.isoformat(timespec="seconds"),
     }
+
+
+def _snapshot_next_sr_no(people=None):
+    """Next free Sr. No. Counter row can be above the highest remaining row after a delete."""
+    highest = max((p.sr_no for p in people), default=0) if people is not None else (
+        Candidate.objects.order_by("-sr_no").values_list("sr_no", flat=True).first() or 0)
+    counter = Sequence.objects.filter(name=SEQUENCE_NAME).values_list("value", flat=True).first() or 0
+    return max(highest + 1, counter + 1)
+
+
+def export_snapshot():
+    """The whole candidate table plus dropdown values and document metadata (used by the backup tool)."""
+    people = list(Candidate.objects.all())
+    return {
+        "version": 2,
+        "next_sr_no": _snapshot_next_sr_no(people),
+        "candidates": [_saved(p) for p in people],
+        "option_values": [{"field": item.field, "value": item.value}
+                          for item in OptionValue.objects.order_by("field", "value")],
+        "documents": [_exported_document(item) for item in Document.objects.order_by("uploaded_at")],
+    }
+
+
+def _snapshot_parts(doc):
+    """Validate a snapshot before anything is changed. Returns clean candidates, options and documents."""
+    if not isinstance(doc, dict):
+        raise ValueError("The snapshot is not a Recruitment Tracker data file.")
+    rows = doc.get("candidates", [])
+    if not isinstance(rows, list):
+        raise ValueError("The snapshot has no candidate list.")
+    clean, seen = [], set()
+    for item in rows:
+        if not isinstance(item, dict):
+            raise ValueError("The snapshot has a damaged candidate row.")
+        try:
+            sr_no = int(item["sr_no"])
+            interview_date = date.fromisoformat(str(item["interview_date"])[:10])
+        except (KeyError, TypeError, ValueError) as problem:
+            raise ValueError("The snapshot has a candidate row with a missing or wrong Sr. No. / date.") from problem
+        if sr_no <= 0 or sr_no in seen:
+            raise ValueError("The snapshot has a repeated or invalid Sr. No.")
+        seen.add(sr_no)
+        values = {key: (item.get(key) or "") for key in CANDIDATE_FIELDS if key != "interview_date"}
+        try:
+            values["expected_ctc"] = float(values.get("expected_ctc") or 0)
+        except (TypeError, ValueError) as problem:
+            raise ValueError("The snapshot has a candidate with a wrong Expected CTC.") from problem
+        clean.append({"sr_no": sr_no, "interview_date": interview_date, **values})
+
+    option_rows = doc.get("option_values", [])
+    if not isinstance(option_rows, list):
+        raise ValueError("The snapshot has a damaged dropdown list.")
+    options, option_seen = [], set()
+    for item in option_rows:
+        if not isinstance(item, dict):
+            raise ValueError("The snapshot has a damaged dropdown value.")
+        field, value = str(item.get("field") or "").strip(), str(item.get("value") or "").strip()
+        if not field or not value or len(field) > 20 or len(value) > 80:
+            raise ValueError("The snapshot has an invalid dropdown value.")
+        if (field, value) not in option_seen:
+            option_seen.add((field, value))
+            options.append((field, value))
+
+    document_rows = doc.get("documents", [])
+    if not isinstance(document_rows, list):
+        raise ValueError("The snapshot has a damaged document list.")
+    document_clean, document_seen = [], set()
+    for item in document_rows:
+        if not isinstance(item, dict):
+            raise ValueError("The snapshot has a damaged document row.")
+        doc_id, stored_name = str(item.get("id") or ""), str(item.get("stored_name") or "")
+        try:
+            sr_no = int(item["sr_no"])
+            size = int(item.get("size") or 0)
+            uploaded_at = datetime.fromisoformat(str(item["uploaded_at"]))
+        except (KeyError, TypeError, ValueError) as problem:
+            raise ValueError("The snapshot has a document row with a missing or wrong Sr. No. / size / time.") from problem
+        if len(doc_id) != 16 or not re.fullmatch(r"[0-9a-f]{16}", doc_id) or doc_id in document_seen:
+            raise ValueError("The snapshot has an invalid or repeated document id.")
+        if not stored_name or stored_name != os.path.basename(stored_name) or ".." in stored_name:
+            raise ValueError("The snapshot has an invalid document file name.")
+        document_seen.add(doc_id)
+        document_clean.append({
+            "id": doc_id, "sr_no": sr_no, "doc_type": str(item.get("doc_type") or "Other")[:40],
+            "title": str(item.get("title") or "")[:80], "original_name": str(item.get("original_name") or "")[:150],
+            "stored_name": stored_name[:150], "ext": str(item.get("ext") or "")[:10],
+            "size": max(0, size), "uploaded_at": uploaded_at,
+        })
+
+    highest = max((row["sr_no"] for row in clean), default=0)
+    try:
+        saved_next = int(doc.get("next_sr_no") or 0)
+    except (TypeError, ValueError):
+        saved_next = 0
+    return clean, options, document_clean, max(highest + 1, saved_next)
 
 
 def import_snapshot(doc):
@@ -338,8 +432,51 @@ def import_snapshot(doc):
             Candidate.objects.create(sr_no=sr_no, interview_date=interview_date, **values)
             added += 1
         highest = Candidate.objects.order_by("-sr_no").values_list("sr_no", flat=True).first() or 0
-        Sequence.objects.update_or_create(name=SEQUENCE_NAME, defaults={"value": highest})
+        try:
+            saved_next = int(doc.get("next_sr_no") or 0)
+        except (TypeError, ValueError):
+            saved_next = 0
+        wanted = max(highest, saved_next - 1)
+        sequence = Sequence.objects.select_for_update().filter(name=SEQUENCE_NAME).first()
+        if sequence is None:
+            Sequence.objects.create(name=SEQUENCE_NAME, value=wanted)
+        elif sequence.value < wanted:
+            sequence.value = wanted
+            sequence.save(update_fields=["value"])
     return added
+
+
+def restore_snapshot(doc):
+    """Replace every candidate, dropdown value and document row from one snapshot, atomically.
+    Document rows are restored only when their file is still on disk; files are never deleted."""
+    clean, options, document_rows, next_sr_no = _snapshot_parts(doc)
+    known_ids = {row["sr_no"] for row in clean}
+    documents_added = documents_skipped = 0
+    with transaction.atomic():
+        Document.objects.all().delete()
+        Candidate.objects.all().delete()
+        OptionValue.objects.all().delete()
+        Sequence.objects.filter(name=SEQUENCE_NAME).delete()
+        for row in clean:
+            Candidate.objects.create(**row)
+        if options:
+            OptionValue.objects.bulk_create([OptionValue(field=f, value=v) for f, v in options])
+        for item in document_rows:
+            if item["sr_no"] not in known_ids:
+                documents_skipped += 1
+                continue
+            path = settings.DATA_DIR / "documents" / f"{item['sr_no']:06d}" / item["stored_name"]
+            if not path.is_file():
+                documents_skipped += 1
+                continue
+            Document.objects.create(candidate_id=item["sr_no"], **{
+                key: item[key] for key in ("id", "doc_type", "title", "original_name", "stored_name",
+                                           "ext", "size", "uploaded_at")})
+            documents_added += 1
+        highest = max((row["sr_no"] for row in clean), default=0)
+        Sequence.objects.create(name=SEQUENCE_NAME, value=max(highest, next_sr_no - 1))
+    return {"candidates": len(clean), "options": len(options), "documents": documents_added,
+            "documents_skipped": documents_skipped}
 
 
 def reset(seed_demo_data=False):
@@ -360,6 +497,7 @@ __all__ = [
     "get_candidates", "get_candidate", "contact_digits", "existing_keys", "add_candidates",
     "add_candidate", "update_candidate", "delete_candidate", "record_version", "option_extras",
     "same_text", "option_lists", "add_option", "rename_option_value", "merge_option_values",
-    "delete_option_value", "clean_text", "seed_demo", "export_snapshot", "import_snapshot", "reset",
+    "delete_option_value", "clean_text", "seed_demo", "export_snapshot", "import_snapshot",
+    "restore_snapshot", "reset",
 ]
 #-------------- End of the code ------------------------------

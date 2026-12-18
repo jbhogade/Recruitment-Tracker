@@ -9,6 +9,7 @@
 
 #-------------- Start Code for Setup (temporary database and data folder) -----------------
 import os
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -167,10 +168,20 @@ def check_documents():
 
 #-------------- Start Code for Snapshot and reset (tools) -----------------
 def check_snapshot():
+    # indexes on Candidate and AuditEntry
+    with connections["default"].cursor() as cursor:
+        constraints = connections["default"].introspection.get_constraints(cursor, "tracker_candidate")
+        audit_constraints = connections["default"].introspection.get_constraints(cursor, "tracker_auditentry")
+    wanted = ["tracker_cand_education_idx", "tracker_cand_department_idx", "tracker_cand_office_idx",
+              "tracker_cand_position_idx", "tracker_cand_source_idx", "tracker_cand_interviewer_idx",
+              "tracker_cand_referred_idx", "tracker_cand_date_idx"]
+    check(all(name in constraints for name in wanted), "Candidate table has indexes on the list / filter columns")
+    check("tracker_audit_created_idx" in audit_constraints, "AuditEntry table has an index on created_at")
+
     snapshot = ds.export_snapshot()
     count = len(snapshot["candidates"])
-    check(snapshot["next_sr_no"] > max(item["sr_no"] for item in snapshot["candidates"]),
-          "export snapshot has every candidate and the next Sr. No.")
+    check(snapshot["version"] == 2 and snapshot["next_sr_no"] > max(item["sr_no"] for item in snapshot["candidates"]),
+          "export snapshot v2 has every candidate and the next Sr. No.")
 
     ds.reset()
     check(ds.get_candidates() == [], "reset removes every candidate")
@@ -179,6 +190,82 @@ def check_snapshot():
     check(any(p.get("office") for p in ds.get_candidates()), "import snapshot keeps Office / Location")
     check(ds.add_candidate(person(name="After Restore", contact="9811100003")[0])["sr_no"] > max(
         item["sr_no"] for item in snapshot["candidates"]), "imported Snr. No. values keep the counter growing")
+
+    # version 1 snapshot without options / documents still imports
+    v1 = {"version": 1, "next_sr_no": 50,
+          "candidates": [{"sr_no": 49, "name": "Old File", "education": "", "department": "IT", "position": "Dev",
+                          "experience": "Fresher", "contact": "9811100004", "interview_date": "2026-12-11",
+                          "interview_status": "Scheduled", "interviewer": "Not assigned", "source": "Not specified",
+                          "referred_by": "", "remark": "", "final_status": "Pending", "expected_ctc": 3}]}
+    ds.reset()
+    check(ds.import_snapshot(v1) == 1 and ds.add_candidate(person(contact="9811100005")[0])["sr_no"] == 50,
+          "version 1 snapshot still imports and keeps the next Sr. No.")
+
+    # restore_snapshot replaces candidates, options and document rows; next number never goes back
+    ds.reset()
+    ds.seed_demo()
+    ds.add_option("office", "Nagpur")
+    ds.delete_candidate(34)
+    with_file = documents.add_document(1, "CV / Resume", "Snapshot CV", Upload("cv.pdf", PDF))
+    missing = documents.add_document(2, "Other", "Gone File", Upload("gone.pdf", PDF))
+    documents.file_path(missing).unlink()
+    snap = ds.export_snapshot()
+    check(snap["next_sr_no"] == 35 and any(v["value"] == "Nagpur" for v in snap["option_values"]),
+          "v2 snapshot keeps the next Sr. No. after deleting the highest row and keeps added dropdown values")
+    check(len(snap["documents"]) == 2, "v2 snapshot keeps document rows")
+
+    ds.reset()
+    ds.add_option("department", "Temporary")
+    result = ds.restore_snapshot(snap)
+    check(result["candidates"] == 33 and len(ds.get_candidates()) == 33,
+          "restore_snapshot replaces the candidates from the snapshot")
+    check("Nagpur" in ds.option_lists()["office"] and "Temporary" not in ds.option_lists()["department"],
+          "restore_snapshot replaces dropdown rows with the saved ones")
+    check(result["documents"] == 1 and result["documents_skipped"] == 1,
+          "restore_snapshot restores documents whose file exists and skips a missing file")
+    check(any(item["id"] == with_file["id"] for item in documents.list_documents(1))
+          and not any(item["id"] == missing["id"] for item in documents.list_documents(2)),
+          "restored document rows follow file availability")
+    check(ds.add_candidate(person(contact="9811100006", name="After V2")[0])["sr_no"] == 35,
+          "restore_snapshot never lowers the Sr. No. counter")
+
+    before = (len(ds.get_candidates()), len(ds.option_lists()["department"]))
+    bad = dict(snap, candidates=[{"sr_no": "not a number"}])
+    try:
+        ds.restore_snapshot(bad)
+        refused = False
+    except ValueError:
+        refused = True
+    check(refused and (len(ds.get_candidates()), len(ds.option_lists()["department"])) == before,
+          "an invalid snapshot is refused before anything is changed")
+
+
+def check_tool_restore():
+    """tools/restore_backup.py against the SQLite database: confirmation, YES, counts."""
+    import json
+    folder = settings.DATA_DIR / "backups"
+    folder.mkdir(parents=True, exist_ok=True)
+    ds.reset()
+    ds.seed_demo()
+    ds.add_option("office", "Nagpur")
+    documents.add_document(1, "CV / Resume", "Tool CV", Upload("tool.pdf", PDF))
+    snapshot = ds.export_snapshot()
+    export = folder / "candidates_export_2026-12-18_10-00-00.json"
+    export.write_text(json.dumps(snapshot, ensure_ascii=False, default=str), encoding="utf-8")
+    env = {**os.environ, "RT_DB_ENGINE": "sqlite", "RT_DB_PATH": os.environ["RT_DB_PATH"],
+           "RT_DATA_DIR": os.environ["RT_DATA_DIR"], "RT_AUTH": "0"}
+    tool = str(PROJECT / "tools" / "restore_backup.py")
+
+    result = subprocess.run([sys.executable, tool], input="1\nno\n", env=env, capture_output=True, text=True)
+    check(result.returncode == 0 and "Type YES" in result.stdout and "Cancelled" in result.stdout
+          and len(ds.get_candidates()) == 34, "restore tool: anything but YES cancels in SQL mode")
+
+    result = subprocess.run([sys.executable, tool], input="1\nYES\n", env=env, capture_output=True, text=True)
+    check(result.returncode == 0 and "Restored" in result.stdout and "34 candidates" in result.stdout
+          and "Nagpur" in ds.option_lists()["office"] and len(ds.get_candidates()) == 34,
+          "restore tool (SQL): YES restores candidates and dropdown values")
+    check(documents.counts_by_candidate().get(1) == 1 and "1 document rows" in result.stdout,
+          "restore tool (SQL): restores document rows whose file exists")
 
 
 #-------------- End of the code ------------------------------
@@ -565,6 +652,7 @@ else:
     check_options()
     check_documents()
     check_snapshot()
+    check_tool_restore()
 
 print(f"\nSUMMARY {RESULTS['pass'] + RESULTS['fail']} checks, {RESULTS['pass']} passed, {RESULTS['fail']} FAILED")
 sys.exit(1 if RESULTS["fail"] else 0)

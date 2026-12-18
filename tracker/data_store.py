@@ -486,6 +486,7 @@ if getattr(settings, "USE_SQL_STORAGE", False):
         "seed_demo": _sql.seed_demo,
         "export_snapshot": _sql.export_snapshot,
         "import_snapshot": _sql.import_snapshot,
+        "restore_snapshot": _sql.restore_snapshot,
         "reset": _sql.reset,
     })
 #-------------- End of the code ------------------------------
