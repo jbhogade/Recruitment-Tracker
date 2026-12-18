@@ -23,6 +23,8 @@
 .r-stats__item strong { font-size: 28px; line-height: 1.1; letter-spacing: -.01em; }
 .r-stats__item span { font-weight: 600; font-size: 14px; }
 .r-stats__item small { color: var(--text-dim); font-size: 13px; }
+.r-compare { min-width: 560px; }
+.r-compare td:last-child { font-weight: 650; }
 /*-------------- End of the code ------------------------------*/
 
 

@@ -445,6 +445,37 @@ def check_reports():
     lo, hi = sorted(p["interview_date"] for p in people)[8], sorted(p["interview_date"] for p in people)[19]
     ok(count({"period": "custom", "date_from": lo.isoformat(), "date_to": hi.isoformat()}) == within(lo, hi), "period: custom dates, both ends included")
     ok(count({"office": "Pune"}) == sum(p["office"] == "Pune" for p in people), "office filter counts only that office")
+    # previous period comparison
+    fixed = date(2026, 12, 18)
+    for period, expected in (("month", (date(2026, 10, 31), date(2026, 11, 30))),
+                             ("last_month", (date(2026, 10, 2), date(2026, 10, 31))),
+                             ("last30", (date(2026, 10, 18), date(2026, 11, 17))),
+                             ("quarter", (date(2026, 7, 1), date(2026, 9, 30))),
+                             ("year", (date(2025, 1, 1), date(2025, 12, 31)))):
+        prev = report_logic.previous_range(period, fixed)
+        ok(prev is not None and (prev[0], prev[1]) == expected, f"previous period for {period} ends the day before the period starts and has the same length")
+    week = report_logic.previous_range("custom", fixed, "2026-12-08", "2026-12-14")
+    ok(week is not None and (week[0], week[1]) == (date(2026, 12, 1), date(2026, 12, 7)),
+       "previous period for custom dates is the same number of days just before")
+    ok(report_logic.previous_range("all", fixed) is None
+       and report_logic.previous_range("custom", fixed, "2026-12-08", "") is None
+       and report_logic.previous_range("custom", fixed, "2026-12-14", "2026-12-08") is None,
+       "no previous period for All dates or an incomplete / reversed custom range")
+    compared = report_logic.build_reports_context({"period": "month"}, today)["comparison"]
+    ok(len(compared) == 8 and compared[0]["label"] == "Candidates"
+       and compared[0]["now"] == str(report_logic.report_data({"period": "month"}, today)["all"]["candidates"])
+       and compared[0]["change"].startswith(("+", "-", "0")),
+       "comparison panel has the 8 key numbers and this period matches the key numbers")
+    real_today = report_logic.report_data({"period": "month"}, date(2026, 12, 18))
+    ok(real_today["previous"] is not None and real_today["previous_text"].startswith("31 Oct 2026 to 30 Nov 2026"),
+       "previous period for This month on 18 Dec 2026 is 31 Oct to 30 Nov (same length)")
+    ok('id="compare-title"' in page("/reports/?period=month")
+       and 'id="compare-title"' not in page("/reports/?period=all")
+       and 'id="compare-title"' not in page("/reports/?period=custom"),
+       "comparison is shown for a real period and hidden for All dates / incomplete custom range")
+    months_now = report_logic.report_data({"period": "month", "date_from": "", "date_to": ""}, date(2026, 12, 18))
+    prev_people = [p for p in people if date(2026, 10, 31) <= p["interview_date"] <= date(2026, 11, 30)]
+    ok(months_now["previous"]["candidates"] == len(prev_people), "previous period counts candidates from that earlier range")
     ok(report_logic.report_data({"period": "custom", "date_from": hi.isoformat(), "date_to": lo.isoformat()}, today)["period_error"] != "", "from after to -> message")
     ok(get("/reports/?group=zz&period=zz&date_from=x&department=Nope").status_code == 200, "garbage in the address -> no crash")
     ok("No candidates in this period" in page("/reports/?department=Nope"), "empty result shows a friendly message")

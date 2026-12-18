@@ -53,16 +53,18 @@ A **local web portal for the company HR team** to record and track recruitment: 
 | 17 | Database indexes on Candidate list / filter columns and AuditEntry time; snapshot v2 + atomic `restore_snapshot()`; restore tool confirmation and JSON document-list cleanup | **Code complete 2026-12-18** |
 | 18 | SQL Server `.bak` retention: newest `SQL_BACKUP_KEEP` (default 14) kept, older portal backups removed after a successful backup | **Code complete 2026-12-18** |
 | 19 | Bulk actions on the Candidates list: tick rows, bulk Interview / Final status (Admin / HR), bulk delete with confirmation (Admin only) | **Code complete 2026-12-18** |
+| 20 | Reports: comparison panel with the previous period (same length of time before, same filters) | **Code complete 2026-12-18** |
 
 Sidebar menu: Dashboard, Candidates, Interviews, Master Lists (URL /departments/), Reports, Activity (Admin only), Users (Admin only) and Settings are all live.
 
 **Known limits / not done yet**
-- **Documents hold personal data** (CVs, certificates) and the portal now needs a login. Still tell the user to keep the PC / port on the office network, use a Viewer account where people may only look, and not share the Admin login. Documents are plain files in `data/documents/` (not encrypted).
+- - **Documents hold personal data** (CVs, certificates) and the portal now needs a login. Still tell the user to keep the PC / port on the office network, use a Viewer account where people may only look, and not share the Admin login. Documents are plain files in `data/documents/` (not encrypted).
 - **The real SQL Server connection is not tested yet** (no SQL Server / ODBC Driver 18 in the build environment). The ORM code is exercised through SQLite in `tests/db_checks.py`; run `database\Setup-RecruitmentTracker-v1-0.bat` once on the office PC and confirm sign-in, add, edit and a document upload.
 - Delete is permanent (no recycle bin / undo); the confirmation page says so and the user must back up the database. Deleting a candidate also deletes all of the candidate's documents (`documents.delete_all_for_candidate`).
 - Import / Export do not carry documents.
 - TIFF images can be stored and downloaded but browsers cannot display them (no View button). HEIC (iPhone photos) is not allowed.
 - The Interviews page "Update" changes only 4 fields (interview date / status / interviewer / final status); the Edit page changes everything. The candidate page shows its recent change history (Admin Activity page has the full list).
+- **Documents are optionally virus-scanned** when `RT_AV_SCAN_CMD` is set (see README 'Optional virus scanning'); default off. `RT_AV_SCAN_TIMEOUT` (30 s) and `RT_AV_FAIL_OPEN=1`.
 - **No interview time field** (the HR Excel sheet has only a date), so the schedule is per day, not per hour. One interview per candidate record: a re-interview is a new record (the duplicate rule allows the same person on a different date). Adding a time field would be a new field: ask first. Until it exists, demo "Employee Referral" candidates saved before the Referred By field existed show "-" as the employee; `python tools/reset_demo_data.py` recreates demo data with employee names (and deletes test data).
 - **Change history is kept** in the `AuditEntry` table (see Activity trail below); it is not shown on every page and has no automatic clean-up yet.
 - **Admin recovery** runs when the sign-in page is opened after every active Admin was deleted. It creates one Admin with a random temporary password in `data/admin_recovery.txt` (never a fixed password in the code) and forces a new password at the first sign-in. An Admin whose password is only forgotten is not recreated: run `python manage.py ensure_admin --force`.
@@ -71,6 +73,9 @@ Sidebar menu: Dashboard, Candidates, Interviews, Master Lists (URL /departments/
 - Office / location (Solapur, Pune, Mumbai HO, Virar) is now the optional **Office / Location** field (Step 16). Not built: an office count / bar on the Dashboard and an office filter on Interviews.
 
 ## 4. Decisions made (and why)
+
+**Virus scan (optional)**
+- `tracker/antivirus.py` runs `RT_AV_SCAN_CMD <file>` on every uploaded candidate document before it is attached. Exit 0 = clean, exit 1 (or a detection word in the output) = infected (refused and deleted), any other exit code / missing tool / timeout = error (refused unless `RT_AV_FAIL_OPEN=1`). Default off (no `RT_AV_SCAN_CMD`). The Settings page shows the scanner state; infected refusals go to the activity trail and the portal log. Tests use a fake scanner script.
 
 **Scope and process**
 - Build **page by page**; confirm each page before the next (avoids duplicates and rework). After confirmation, link the page in the sidebar and update Dashboard links.
@@ -146,7 +151,8 @@ Sidebar menu: Dashboard, Candidates, Interviews, Master Lists (URL /departments/
 - **One table, seven groupings** (tabs): department, office, position, source, interviewer, referring employee (only candidates that came through an employee referral), month (time order). Columns: Candidates, Interviewed, No-show, Selected, Joined, Rejected, On hold, Pending, Selection rate (%), Join rate (%), Average expected CTC (LPA), plus a **Total** row. Each name (and Total) links to the Candidates list with the same group value, period dates and filters, so the list shows exactly the counted candidates (a test verifies it for every group).
 - **Export** (CSV / XLSX / XLS, same three formats as everywhere): the table on screen with a Total row (`reports.export_table`, `Report_<group>_<date>_<time>.<ext>`). **Print**: a print layout (white paper, no menu / controls, heading with period and filters) via `@media print` in `reports.css`.
 - **Sorting:** every column heading sorts (`?sort=<key>&dir=asc|desc`; months sort by time; a dash counts as lowest); the sort is kept when the period / filters change and is used by the export. **Bar chart** (same rows as the table, first 12, latest 12 months): Candidates bar with the Joined part in green; names link to the candidates.
-- Not built (not asked): comparison with a previous period, saved / scheduled reports, reports of documents or interviews per day.
+- **Previous period comparison (2026-12-18):** under the key numbers a panel **Compared with the previous period** shows Candidates, Interviewed, Selected, Joined, Rejected, Selection rate, Join rate and Average expected CTC for this period, the previous period (same number of days, ending the day before this period starts; same department / office / source filters) and the change (`+5`, `-2 pts`, `-0.4`, or `–` when either side has no value). Hidden for All dates and for a custom range without both dates or with from after to. Logic: `previous_range()` and `comparison_rows()` in `tracker/reports.py`; page only, not in Export.
+- Not built (not asked): saved / scheduled reports, reports of documents or interviews per day.
 
 **Candidates list: roomier rows and Actions menu** (user request after step 4)
 - Rows are roomier (`.cand-table` padding / 15 px text). The Sr. No. and Candidate Name columns stay at the left and the **Actions** column stays at the right while the table is scrolled sideways (sticky).

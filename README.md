@@ -281,10 +281,15 @@ Menu: **Reports**.
 
 1. Choose the **period** (by interview date): All dates, This month, Last month, Last 30 days, This quarter, This year, or **Custom dates** (From / To). Optionally filter by **department**, **office** and **source**. The choices are in the web address, so a report can be bookmarked or sent as a link.
 2. **Key numbers:** Candidates, Interviewed, Selected, Joined, Rejected, In process, **Selection rate** and **Join rate**, plus a **hiring funnel** (Candidates > Interviewed > Selected or joined > Joined).
-3. **Table with seven views** (tabs): by department, office, position, source, interviewer, referring employee, month. Columns: Candidates, Interviewed, No-show, Selected, Joined, Rejected, On hold, Pending, Selection rate, Join rate, Average expected CTC, with a **Total** row. Click a name (or Total) to see exactly those candidates in the Candidates list.
+3. **Compared with the previous period:** the same eight key numbers side by side with the same length of time just before the chosen period (same department, office and source filters), with the change (for example "+5" or "-4 pts"). Hidden for **All dates** and for a custom range without both dates. Example: on 18 Dec, *This month* (1–31 Dec) is compared with 31 Oct–30 Nov (31 days).
+4. **Table with seven views** (tabs): by department, office, position, source, interviewer, referring employee, month. Columns: Candidates, Interviewed, No-show, Selected, Joined, Rejected, On hold, Pending, Selection rate, Join rate, Average expected CTC, with a **Total** row. Click a name (or Total) to see exactly those candidates in the Candidates list.
 4. **Export** the table as **CSV, Excel (.xlsx) or Excel 97-2003 (.xls)** (with the Total row), or press **Print** for a clean paper / PDF version without menu and buttons.
 
 How the numbers are counted: *Interviewed* = Interview Status Completed. *Selected, Joined, Rejected, On hold, Pending* = Final Status. *Selection rate* = (Selected + Joined) / (Selected + Joined + Rejected). *Join rate* = Joined / (Selected + Joined). A dash means there is nothing to divide yet. The report by referring employee counts only candidates that came through an employee referral.
+
+### Optional virus scanning
+
+- **Virus scan (optional):** set `RT_AV_SCAN_CMD` to an antivirus command that accepts the file path as its last argument (for example ClamAV `clamscan --no-summary` or Windows Defender `"C:\Program Files\Windows Defender\MpCmdRun.exe" -Scan -ScanType 3 -File`). Each uploaded document is scanned before it is attached; an infected or unscannable file is refused with a reason. Without `RT_AV_SCAN_CMD` scanning is off. `RT_AV_SCAN_TIMEOUT` (default 30 s, 5-120) and `RT_AV_FAIL_OPEN=1` control the timeout and whether a scanner error lets the file through.
 
 ## 5d. Backups, safety and settings
 

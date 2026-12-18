@@ -98,6 +98,88 @@ def period_range(period, today, date_from="", date_to=""):
 #-------------- End of the code ------------------------------
 
 
+#-------------- Start Code for Previous period (compare with) -----------------
+def _quarter_start(day):
+    """First day of the quarter `day` is in."""
+    first_month = 3 * ((day.month - 1) // 3) + 1
+    return date(day.year, first_month, 1)
+
+
+def _quarter_end(day):
+    """Last day of the quarter `day` is in."""
+    start = _quarter_start(day)
+    last_month = start.month + 2
+    return date(start.year, last_month, monthrange(start.year, last_month)[1])
+
+
+def _period_bounds(period, today, date_from="", date_to=""):
+    """Start and end of the chosen period (both can be None = no limit). Same rule as period_range()."""
+    first_of_month = today.replace(day=1)
+    if period == "month":
+        return first_of_month, today.replace(day=monthrange(today.year, today.month)[1])
+    if period == "last_month":
+        end = first_of_month - timedelta(days=1)
+        return end.replace(day=1), end
+    if period == "last30":
+        return today - timedelta(days=30), today
+    if period == "quarter":
+        return _quarter_start(today), _quarter_end(today)
+    if period == "year":
+        return date(today.year, 1, 1), date(today.year, 12, 31)
+    if period == "custom":
+        start, end = _iso(date_from), _iso(date_to)
+        if not start or not end or start > end:
+            return None, None
+        return start, end
+    return None, None
+
+
+def previous_range(period, today, date_from="", date_to=""):
+    """The same length of time just before the chosen period, for the comparison panel.
+    Returns (start, end, text) or None when there is nothing to compare (All dates, or a custom
+    range without both ends)."""
+    start, end = _period_bounds(period, today, date_from, date_to)
+    if not start or not end:
+        return None
+    span = (end - start).days + 1
+    prev_end = start - timedelta(days=1)
+    prev_start = prev_end - timedelta(days=span - 1)
+    return prev_start, prev_end, f"{prev_start:%d %b %Y} to {prev_end:%d %b %Y}"
+
+
+def comparison_rows(current, previous):
+    """Rows for the "Compared with the previous period" panel: label, this period, previous period, change."""
+    def shown(key, value):
+        if value is None:
+            return "\u2013"
+        if key in ("selection_rate", "join_rate"):
+            return f"{value}%"
+        return str(value)
+
+    def change(key, now, before):
+        if now is None or before is None:
+            return "\u2013"
+        diff = now - before
+        if key in ("selection_rate", "join_rate"):
+            diff = round(diff)
+            text = f"{diff:+d} pts" if diff else "0 pts"
+        elif key == "avg_ctc":
+            text = f"{diff:+.1f}" if diff else "0.0"
+        else:
+            text = f"{diff:+d}" if diff else "0"
+        return text
+
+    rows = []
+    for label, key in (("Candidates", "candidates"), ("Interviewed", "interviewed"), ("Selected", "selected"),
+                       ("Joined", "joined"), ("Rejected", "rejected"), ("Selection rate", "selection_rate"),
+                       ("Join rate", "join_rate"), ("Average expected CTC (LPA)", "avg_ctc")):
+        now, before = current.get(key), previous.get(key)
+        rows.append({"label": label, "now": shown(key, now), "before": shown(key, before),
+                     "change": change(key, now, before)})
+    return rows
+#-------------- End of the code ------------------------------
+
+
 #-------------- Start Code for Numbers of one group of candidates -----------------
 def _rate(part, whole):
     return round(part / whole * 100) if whole else None
@@ -145,11 +227,17 @@ def report_data(params, today=None):
     department = params.get("department", "").strip()
     office = params.get("office", "").strip()
     source = params.get("source", "").strip()
-    chosen = [p for p in get_candidates()
-              if (not start or p["interview_date"] >= start) and (not end or p["interview_date"] <= end)
-              and (not department or p["department"] == department)
-              and (not office or p.get("office", "") == office)
-              and (not source or p["source"] == source)]
+    everyone = get_candidates()
+
+    def pick(lo, hi):
+        """Candidates in a date range (or without a limit) that match the filters."""
+        return [p for p in everyone
+                if (not lo or p["interview_date"] >= lo) and (not hi or p["interview_date"] <= hi)
+                and (not department or p["department"] == department)
+                and (not office or p.get("office", "") == office)
+                and (not source or p["source"] == source)]
+
+    chosen = pick(start, end)
 
     # --- the grouped table ---
     pool = [p for p in chosen if p[group]] if group == "referred_by" else chosen     # only referred candidates have an employee
@@ -180,6 +268,19 @@ def report_data(params, today=None):
         rows.sort(key=lambda r: (-r["m"]["candidates"], r["name"].lower()))
     total = metrics(pool)
 
+    # Previous period (same length of time as this one, just before it) for the comparison panel
+    previous = None
+    if start and end and not period_error:
+        span = (end - start).days + 1
+        prev_end = start - timedelta(days=1)
+        prev_start = prev_end - timedelta(days=span - 1)
+        previous = (prev_start, prev_end, f"{prev_start:%d %b %Y} to {prev_end:%d %b %Y}")
+    if previous:
+        prev_start, prev_end, prev_text = previous
+        prev_all = metrics(pick(prev_start, prev_end))
+    else:
+        prev_text, prev_all = "", None
+
     return {
         "group": group, "group_title": group_title, "group_heading": group_heading,
         "period": period, "period_text": period_text, "period_error": period_error,
@@ -188,6 +289,8 @@ def report_data(params, today=None):
         "sort": sort, "dir": direction,
         "rows": rows, "total": total, "total_url": candidates_url({}),
         "all": metrics(chosen),                        # key numbers: every candidate of the period and filters
+        "previous_text": prev_text,                    # "" when there is nothing to compare with
+        "previous": prev_all,                          # key numbers of the previous period (or None)
         "today": today,
     }
 #-------------- End of the code ------------------------------
@@ -250,6 +353,7 @@ def build_reports_context(params, today=None):
         "export_query": urlencode({**{k: data[k] for k in ("group", "period", "department", "office", "source", "date_from", "date_to", "sort") if data[k]},
                                    **({"dir": data["dir"]} if data["sort"] else {})}),
         "has_filters": bool(data["department"] or data["office"] or data["source"] or data["period"] != "all"),
+        "comparison": comparison_rows(data["all"], data["previous"]) if data["previous"] else [],
         "today_label": data["today"].strftime("%A, %d %B %Y"),
     })
     return data
