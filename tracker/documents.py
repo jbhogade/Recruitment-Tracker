@@ -16,13 +16,15 @@ import os
 import re
 import secrets
 import shutil
+import tempfile
 import threading
 import zipfile
 from datetime import datetime
+from pathlib import Path
 
 from django.conf import settings
 
-from . import backups
+from . import antivirus, backups
 
 _LOCK = threading.RLock()
 #-------------- End of the code ------------------------------
@@ -97,6 +99,16 @@ def _looks_like(ext, uploaded):
         uploaded.seek(0)
         return _WORD_STREAM in uploaded.read()                 # excludes Excel / PowerPoint files
     return False
+
+
+class DocumentRefused(ValueError):
+    """An uploaded file that was refused after checking / virus scanning."""
+
+    def __init__(self, message, status="infected", detail="", filename=""):
+        super().__init__(message)
+        self.status = status
+        self.detail = detail
+        self.filename = filename
 
 
 def check_file(uploaded):
@@ -200,38 +212,85 @@ def counts_by_candidate():
     return counts
 
 
+def _write_temp(uploaded, original):
+    """Write one upload to data/tmp/ for the virus scan and return its path.
+    The original (cleaned) name and extension are kept as the suffix so scanners see a normal file name."""
+    folder = settings.DATA_DIR / "tmp"
+    folder.mkdir(parents=True, exist_ok=True)
+    suffix = f"_{original[-80:]}" if original else ".part"
+    handle = tempfile.NamedTemporaryFile(prefix="scan_", suffix=suffix, dir=folder, delete=False)
+    path = Path(handle.name)
+    try:
+        uploaded.seek(0)
+        for chunk in uploaded.chunks():
+            handle.write(chunk)
+    finally:
+        handle.close()
+    return path
+
+
 def add_document(sr_no, doc_type, title, uploaded):
     """Save one checked file for a candidate and return its record.
-    Call check_file() first. Raises ValueError when the candidate already has too many documents."""
+    Call check_file() first. Raises ValueError when the candidate already has too many documents;
+    raises DocumentRefused when the antivirus scanner finds a threat or cannot check the file."""
     ext = os.path.splitext(uploaded.name or "")[1].lower()
     original = _clean_name(uploaded.name)
     title = re.sub(r"\s+", " ", title or "").strip()[:80] or os.path.splitext(original)[0]
     if doc_type not in DOCUMENT_TYPES:
         doc_type = "Other"
 
+    temp_path = None
+    if antivirus.enabled():
+        temp_path = _write_temp(uploaded, original)
+        status, detail = antivirus.scan_file(temp_path, original)
+        suffix = f": {detail}" if detail else ""
+        if status == "infected":
+            temp_path.unlink(missing_ok=True)
+            raise DocumentRefused(
+                f"\u201c{original}\u201d was not saved: the antivirus scanner found a threat{suffix}.",
+                status="infected", detail=detail, filename=original)
+        if status == "error":
+            if not antivirus.fail_open():
+                temp_path.unlink(missing_ok=True)
+                raise DocumentRefused(
+                    f"\u201c{original}\u201d was not saved: the antivirus scanner could not check it{suffix}.",
+                    status="error", detail=detail, filename=original)
+            logger = antivirus.logger
+            logger.warning("Virus scan unavailable, file allowed (RT_AV_FAIL_OPEN=1): %s (%s)", original, detail)
+
     with _LOCK:
         items = _read_all()
         if sum(1 for i in items if i["sr_no"] == int(sr_no)) >= settings.MAX_DOCUMENTS_PER_CANDIDATE:
+            if temp_path:
+                temp_path.unlink(missing_ok=True)
             raise ValueError(f"A candidate can have at most {settings.MAX_DOCUMENTS_PER_CANDIDATE} documents.")
         doc_id = secrets.token_hex(8)
         stored = f"{doc_id}{ext}"
-        with open(_folder(sr_no) / stored, "wb") as out:
-            uploaded.seek(0)
-            for chunk in uploaded.chunks():
-                out.write(chunk)
+        destination = _folder(sr_no) / stored
+        if temp_path:
+            shutil.move(str(temp_path), str(destination))
+        else:
+            with open(destination, "wb") as out:
+                uploaded.seek(0)
+                for chunk in uploaded.chunks():
+                    out.write(chunk)
         record = {
             "id": doc_id, "sr_no": int(sr_no), "doc_type": doc_type, "title": title,
             "original_name": original, "stored_name": stored, "ext": ext,
             "size": uploaded.size, "uploaded_at": datetime.now().isoformat(timespec="seconds"),
         }
-        if getattr(settings, "USE_SQL_STORAGE", False):
-            from .models import Document
-            Document.objects.create(
-                id=doc_id, candidate_id=int(sr_no), doc_type=doc_type, title=title,
-                original_name=original, stored_name=stored, ext=ext, size=uploaded.size)
-        else:
-            items.append(record)
-            _write_all(items)
+        try:
+            if getattr(settings, "USE_SQL_STORAGE", False):
+                from .models import Document
+                Document.objects.create(
+                    id=doc_id, candidate_id=int(sr_no), doc_type=doc_type, title=title,
+                    original_name=original, stored_name=stored, ext=ext, size=uploaded.size)
+            else:
+                items.append(record)
+                _write_all(items)
+        except Exception:
+            destination.unlink(missing_ok=True)
+            raise
     return record
 
 

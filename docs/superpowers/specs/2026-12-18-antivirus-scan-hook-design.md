@@ -1,35 +1,41 @@
-# Design: Virus scan hook for uploaded candidate documents (2026-12-18)
+# Design: Optional virus scan hook for uploaded documents (2026-12-18)
 
 ## Goal
 
-Let the office use an antivirus scanner (for example Windows Defender or
-ClamAV) on every uploaded candidate document, without adding a required
-dependency or slowing the portal when no scanner is installed.
+Let the office scan every uploaded candidate document with an antivirus
+program (ClamAV, Windows Defender or any command-line scanner) without a new
+Python dependency and without changing anything when no scanner is set.
 
-## How it works
+## Behaviour
 
-- `tracker/antivirus.py` (new module) with:
-  - `scanner_command()`: reads `RT_AV_SCAN_CMD` (default empty = off) and
-    `RT_AV_SCAN_TIMEOUT` (seconds, default 30, clamped 5-120).
-  - `scan_file(path, display_name)`: runs the command with the file path
-    added as the last argument. Exit code 0 = clean. Exit code 1 or output
-    containing a detection word = infected. Other exit codes / missing tool /
-    timeout = `error` (upload refused with a clear reason, never silently
-    accepted unless the admin sets `RT_AV_FAIL_OPEN=1`).
-  - Results: `("clean"|"infected"|"error"|"skipped", detail_text)`.
-- Hook point: `tracker/documents.py` `save_upload()` checks content first
-  (existing magic-byte rules), writes the temporary file, runs `scan_file`
-  when a scanner is configured, and refuses the file before it is attached
-  to a candidate. Refusal messages appear in the normal one-time notice.
-  Infected files are deleted from the temporary location, never kept.
-- Settings page: read-only line showing scanner state (Off / command name /
-  timeout), so an Admin can see whether scanning is on.
-- Audit: a refused infected upload is recorded in the activity trail and the
-  portal log (`tracker` logger, WARNING), without the file content.
-- Default off: no scanner configured = behaviour exactly as today; existing
-  checks do not depend on a scanner. Windows setup note in README shows an
-  example `RT_AV_SCAN_CMD` wrapping Windows Defender (`MpCmdRun.exe
-  -Scan -ScanType 3 -File`) and ClamAV (`clamscan --no-summary`).
-- Tests (`check_documents` / `check_security`): a fake scanner script proves
-  clean (exit 0), infected (exit 1), error (exit 2) and timeout branches,
-  including that infected files never reach `data/documents/`.
+- `config/settings.py`:
+  - `AV_SCAN_CMD` from `RT_AV_SCAN_CMD` (empty = scanning off)
+  - `AV_SCAN_TIMEOUT` from `RT_AV_SCAN_TIMEOUT` seconds, default 30, clamped 5 to 120
+  - `AV_FAIL_OPEN` from `RT_AV_FAIL_OPEN=1`, default off
+- `tracker/antivirus.py`:
+  - `scanner_command`, `timeout_seconds`, `fail_open`, `enabled`, `scanner_name`, `state`
+  - `scan_file(path, display_name)` runs the command with the file path as the
+    last argument: exit 0 clean, exit 1 (or a detection word in the output,
+    ignoring "no viruses found") infected, any other exit code / missing tool /
+    timeout = error
+  - `detects_threat(output)` checks the output for detection words
+- `tracker/documents.py`:
+  - upload is first checked by the existing magic-byte / size rules
+  - when scanning is on, the upload is written to `data/tmp/scan_<random>_<original name>`
+    (keeps the original file name / extension for the scanner), scanned, and
+    only moved into `data/documents/<Sr. No.>/` when clean
+  - infected files are refused and the temporary file is deleted; scanner
+    errors are refused unless `RT_AV_FAIL_OPEN=1`
+  - `DocumentRefused` carries `status`, `detail` and `filename`
+- `tracker/views.py`: `_save_documents` catches `DocumentRefused`, shows the
+  reason as a normal one-time notice, records `document_infected` or
+  `document_scan_error` in the Activity trail (no file content) and writes
+  infected refusals to the portal log; other rows in the same upload still
+  continue
+- `tracker/system_info.py` / Settings page: System facts show whether scanning
+  is on, the command and the timeout
+- Default off: with no `RT_AV_SCAN_CMD`, upload behaves exactly as before and
+  the existing self-check is unchanged
+- Tests: `tests/fake_av.sh` (fake scanner) in `check_documents` and
+  `tests/db_checks.py` `check_auth` covers clean / infected / error / timeout /
+  fail-open / missing scanner / Add form / audit / portal log

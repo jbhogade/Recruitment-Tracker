@@ -288,6 +288,25 @@ SQL_BACKUP_KEEP = 14
 MAX_DOCUMENT_MB = 10                  # biggest single document accepted
 MAX_FILES_PER_UPLOAD = 10             # documents that can be sent in one go
 MAX_DOCUMENTS_PER_CANDIDATE = 30      # total documents kept for one candidate
+
+# Optional antivirus scan of every uploaded document (off while RT_AV_SCAN_CMD is empty).
+# RT_AV_SCAN_CMD      command that accepts the file path as its last argument (e.g. "clamscan --no-summary")
+# RT_AV_SCAN_TIMEOUT  seconds the scanner may run (5 to 120, default 30)
+# RT_AV_FAIL_OPEN=1   let the file through when the scanner itself fails (default: refuse the file)
+AV_SCAN_CMD = os.environ.get("RT_AV_SCAN_CMD", "").strip()
+
+
+def _av_timeout():
+    raw = os.environ.get("RT_AV_SCAN_TIMEOUT", "30").strip()
+    try:
+        seconds = int(float(raw))
+    except ValueError:
+        return 30
+    return max(5, min(120, seconds))
+
+
+AV_SCAN_TIMEOUT = _av_timeout()
+AV_FAIL_OPEN = os.environ.get("RT_AV_FAIL_OPEN", "0").strip() == "1"
 #-------------- End of the code ------------------------------
 
 

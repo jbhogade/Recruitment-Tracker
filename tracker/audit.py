@@ -29,6 +29,8 @@ ACTION_LABELS = {
     "candidate_delete": "Candidate deleted",
     "document_add": "Document added",
     "document_delete": "Document deleted",
+    "document_infected": "Document refused: virus scan",
+    "document_scan_error": "Document refused: scan failed",
     "import_add": "Candidates imported",
     "master_add": "Master list value added",
     "master_rename": "Master list renamed",

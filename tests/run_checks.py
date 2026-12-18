@@ -335,6 +335,79 @@ def check_documents():
     settings.MAX_DOCUMENT_MB = 0.0001
     ok("larger than" in documents.check_file(Upload("big.pdf", PDF))[1], "size limit enforced")
     settings.MAX_DOCUMENT_MB = 10
+    _check_antivirus()
+#-------------- End of the code ------------------------------
+
+
+#-------------- Start Code for Optional virus scan (fake scanner script) -----------------
+def _check_antivirus():
+    from tracker import antivirus
+    fresh()
+    script = str(PROJECT / "tests" / "fake_av.sh")
+    ok(not antivirus.enabled() and antivirus.scan_file(TEMP / "x.pdf")[0] == "skipped",
+       "virus scan is off by default (no RT_AV_SCAN_CMD)")
+    with override_settings(AV_SCAN_CMD=f"{script} --scan", AV_SCAN_TIMEOUT=5):
+        state = antivirus.state()
+        ok(antivirus.enabled() and "On - fake_av.sh" in state["text"] and "--scan" in state["command"]
+           and state["timeout"] == 5 and not state["fail_open"], "Settings facts show the scanner state")
+        ok(antivirus.scan_file(TEMP / "clean.pdf", "clean.pdf") == ("clean", ""), "scanner exit 0 = clean")
+        status, detail = antivirus.scan_file(TEMP / "infected.pdf", "infected.pdf")
+        ok(status == "infected" and "found" in detail.lower(), "scanner exit 1 = infected")
+        status, detail = antivirus.scan_file(TEMP / "error.pdf", "error.pdf")
+        ok(status == "error" and "database missing" in detail, "scanner exit 2 = scanner error")
+        ok(antivirus.detects_threat("Threat detected: Eicar") and not antivirus.detects_threat("No viruses found"),
+           "detection words are recognised but 'no viruses found' is clean")
+        ok("Virus scan" in page("/settings/") and "fake_av.sh" in page("/settings/"),
+           "Settings page shows whether the scanner is on and its command")
+        fresh()
+        ds.get_candidates()
+        good = {"doc_type_0": "CV / Resume", "doc_file_0": Upload("clean.pdf", PDF)}
+        r = post("/candidates/1/documents/upload/", good)
+        text = follow(r)
+        ok("Document saved" in text and len(documents.list_documents(1)) == 1, "clean file is saved")
+        infected = Upload("infected.pdf", PDF)
+        r = post("/candidates/1/documents/upload/", {"doc_type_0": "CV / Resume", "doc_file_0": infected})
+        text = follow(r)
+        folder = TEMP / "documents" / "000001"
+        ok("antivirus scanner found a threat" in text and "was not saved" in text
+           and len(documents.list_documents(1)) == 1 and not any("infected" in f.name for f in folder.glob("*"))
+           and not list((TEMP / "tmp").glob("scan_*.part")),
+           "infected file is refused with a reason, not saved and the temporary copy is removed")
+        r = post("/candidates/1/documents/upload/", {"doc_type_0": "CV / Resume", "doc_file_0": Upload("error.pdf", PDF)})
+        text = follow(r)
+        ok("could not check it" in text and len(documents.list_documents(1)) == 1,
+           "scanner error refuses the file (no silent accept)")
+        r = post("/candidates/1/documents/upload/", {"doc_type_0": "CV / Resume", "doc_file_0": Upload("clean2.pdf", PDF),
+                                                     "doc_type_1": "Other", "doc_file_1": Upload("error.pdf", PDF)})
+        text = follow(r)
+        ok("Document saved: CV / Resume - clean2" in text and "could not check it" in text
+           and len(documents.list_documents(1)) == 2, "a good row is saved while the next refused row is reported")
+    with override_settings(AV_SCAN_CMD=f"{script} --scan", AV_SCAN_TIMEOUT=5, AV_FAIL_OPEN=True):
+        fresh()
+        ds.get_candidates()
+        r = post("/candidates/1/documents/upload/", {"doc_type_0": "CV / Resume", "doc_file_0": Upload("error.pdf", PDF)})
+        ok("Document saved" in follow(r) and len(documents.list_documents(1)) == 1,
+           "RT_AV_FAIL_OPEN=1 lets the file through when the scanner fails")
+        r = post("/candidates/1/documents/upload/", {"doc_type_0": "CV / Resume", "doc_file_0": Upload("infected.pdf", PDF)})
+        ok("found a threat" in follow(r), "RT_AV_FAIL_OPEN=1 still refuses an infected file")
+    with override_settings(AV_SCAN_CMD=f"{script} --scan", AV_SCAN_TIMEOUT=5):
+        fresh()
+        ds.get_candidates()
+        r = post("/candidates/add/", candidate_form(contact="9811100099", doc_type_0="CV / Resume",
+                                                    doc_file_0=Upload("infected.pdf", PDF)))
+        text = follow(r)
+        saved = ds.get_candidates()[-1]
+        ok(saved["name"] == "Check Person" and f"/candidates/{saved['sr_no']}/" in r["Location"]
+           and "antivirus scanner found a threat" in text and len(documents.list_documents(saved["sr_no"])) == 0,
+           "infected file on the Add form is refused while the candidate is saved")
+    with override_settings(AV_SCAN_CMD=str(PROJECT / "tests" / "missing_scanner"), AV_SCAN_TIMEOUT=5):
+        status, detail = antivirus.scan_file(TEMP / "ok.pdf")
+        ok(status == "error" and "could not be started" in detail, "a missing scanner program is an error")
+        fresh()
+        ds.get_candidates()
+        r = post("/candidates/1/documents/upload/", {"doc_type_0": "CV / Resume", "doc_file_0": Upload("clean.pdf", PDF)})
+        ok("could not check it" in follow(r) and len(documents.list_documents(1)) == 0,
+           "a missing scanner refuses uploads when scanning is switched on")
 #-------------- End of the code ------------------------------
 
 

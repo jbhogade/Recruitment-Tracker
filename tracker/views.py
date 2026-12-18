@@ -5,6 +5,7 @@
 # ==========================================================================
 
 #-------------- Start Code for Imports -----------------
+import logging
 import re
 import tempfile
 from datetime import datetime
@@ -26,6 +27,8 @@ from .dummy_data import FINAL_STATUSES, INTERVIEW_STATUSES
 from .candidate_rules import EXPERIENCE_TYPES
 from .file_io import FORMATS
 from .services import _ctc_text, build_candidate_detail, build_candidates_context, build_dashboard_context, select_candidates, selected_sr_nos
+
+logger = logging.getLogger("tracker")
 #-------------- End of the code ------------------------------
 
 
@@ -446,6 +449,14 @@ def _save_documents(request, sr_no):
         try:
             record = documents.add_document(sr_no, request.POST.get(f"doc_type_{number}", ""),
                                             request.POST.get(f"doc_title_{number}", ""), uploaded)
+        except documents.DocumentRefused as refusal:
+            bad.append(str(refusal))
+            action = "document_infected" if refusal.status == "infected" else "document_scan_error"
+            audit.record(request, action, f"{refusal.filename or uploaded.name}: {refusal.detail or refusal.status}"[:300], sr_no=sr_no)
+            if refusal.status == "infected":
+                logger.warning("Virus scan refused an uploaded document for Sr. No. %s: %s (%s)",
+                               sr_no, refusal.filename or "?", refusal.detail or "infected")
+            continue
         except ValueError as problem:
             bad.append(str(problem))
             break

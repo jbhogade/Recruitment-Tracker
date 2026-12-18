@@ -54,6 +54,7 @@ A **local web portal for the company HR team** to record and track recruitment: 
 | 18 | SQL Server `.bak` retention: newest `SQL_BACKUP_KEEP` (default 14) kept, older portal backups removed after a successful backup | **Code complete 2026-12-18** |
 | 19 | Bulk actions on the Candidates list: tick rows, bulk Interview / Final status (Admin / HR), bulk delete with confirmation (Admin only) | **Code complete 2026-12-18** |
 | 20 | Reports: comparison panel with the previous period (same length of time before, same filters) | **Code complete 2026-12-18** |
+| 21 | Optional virus scan hook for uploaded documents (`RT_AV_SCAN_CMD`, `RT_AV_SCAN_TIMEOUT`, `RT_AV_FAIL_OPEN`) | **Code complete 2026-12-18** |
 
 Sidebar menu: Dashboard, Candidates, Interviews, Master Lists (URL /departments/), Reports, Activity (Admin only), Users (Admin only) and Settings are all live.
 
@@ -75,7 +76,7 @@ Sidebar menu: Dashboard, Candidates, Interviews, Master Lists (URL /departments/
 ## 4. Decisions made (and why)
 
 **Virus scan (optional)**
-- `tracker/antivirus.py` runs `RT_AV_SCAN_CMD <file>` on every uploaded candidate document before it is attached. Exit 0 = clean, exit 1 (or a detection word in the output) = infected (refused and deleted), any other exit code / missing tool / timeout = error (refused unless `RT_AV_FAIL_OPEN=1`). Default off (no `RT_AV_SCAN_CMD`). The Settings page shows the scanner state; infected refusals go to the activity trail and the portal log. Tests use a fake scanner script.
+- `tracker/antivirus.py` runs `RT_AV_SCAN_CMD <file>` on every uploaded candidate document before it is attached (on a temporary copy in `data/tmp/` that keeps the cleaned original file name / extension for the scanner; removed after the scan or refusal). Exit 0 = clean, exit 1 (or a detection word in the output, ignoring "no viruses found") = infected (refused and deleted), any other exit code / missing tool / timeout = error (refused unless `RT_AV_FAIL_OPEN=1`; fail-open still refuses infected files). `RT_AV_SCAN_TIMEOUT` default 30 s clamped 5-120. Default off (no `RT_AV_SCAN_CMD`). The Settings page System facts show whether the scanner is on, its command and timeout; infected / error refusals go to the activity trail (`document_infected` / `document_scan_error`, no file content) and the portal log (infected). Tests use `tests/fake_av.sh` in `check_documents` and `check_auth`.
 
 **Scope and process**
 - Build **page by page**; confirm each page before the next (avoids duplicates and rework). After confirmation, link the page in the sidebar and update Dashboard links.
@@ -211,8 +212,8 @@ Sidebar menu: Dashboard, Candidates, Interviews, Master Lists (URL /departments/
 - The page searches summary / target / username and filters by change type (50 per page, newest first). The candidate details page shows its latest 30 entries under "Change history". `AuditEntry.action_label` / `role_label` use `audit.ACTION_LABELS` / `access.role_label`.
 
 **Self-check script** (`tests/run_checks.py`, user-visible: README "Checking the portal")
-- Runs the whole portal on a temporary data folder with Django's test client (no extra packages): 277 checks in sections pages, candidates, files, unicode, documents, masters, interviews, reports, settings, dashboard, tools, security, safety, conventions, database, auth. `python tests/run_checks.py [--quiet] [section words]`. It was added after a reset of the working environment lost all earlier ad-hoc test scripts.
-- The normal checks force `RT_DB_ENGINE=none` / `RT_AUTH=0` so they stay independent of SQL Server. `check_database` and `check_auth` start `tests/db_checks.py` in a separate process with a temporary SQLite database (`RT_DB_ENGINE=sqlite`), so the whole ORM storage and the role checks run without a real SQL Server (48 + 94 checks, including indexes, snapshot v2 / restore, restore tool confirmation, Users, Profile, Admin recovery, forced password change, wrong-password lockout, session length and the activity trail).
+- Runs the whole portal on a temporary data folder with Django's test client (no extra packages): 319 checks in sections pages, candidates, files, unicode, documents, masters, interviews, reports, settings, dashboard, tools, security, safety, conventions, database, auth. `python tests/run_checks.py [--quiet] [section words]`. It was added after a reset of the working environment lost all earlier ad-hoc test scripts.
+- The normal checks force `RT_DB_ENGINE=none` / `RT_AUTH=0` so they stay independent of SQL Server. `check_database` and `check_auth` start `tests/db_checks.py` in a separate process with a temporary SQLite database (`RT_DB_ENGINE=sqlite`), so the whole ORM storage and the role checks run without a real SQL Server (48 + 104 checks, including indexes, snapshot v2 / restore, restore tool confirmation, Users, Profile, Admin recovery, forced password change, wrong-password lockout, session length and the activity trail).
 - **When you add a feature, add a `check_...` function and list it in `SECTIONS`** (keep the comment-block convention). A check should compare with an independent calculation where possible, and it must be able to fail (try breaking the code once to see it fail).
 
 **Second recheck (2026-11-28): what was found and fixed**
@@ -282,6 +283,7 @@ Recruitment_Tracker_v1-0/
 |   |-- dummy_data.py       fake candidates that create the first demo data
 |   |-- file_io.py          read / write CSV, XLSX, XLS (no candidate knowledge)
 |   |-- import_export.py    export, template, import checking, staging
+|   |-- antivirus.py        optional virus scan of uploaded documents (RT_AV_SCAN_CMD / RT_AV_SCAN_TIMEOUT / RT_AV_FAIL_OPEN)
 |   |-- documents.py        candidate documents: types, allowed files, content checks, storage
 |   |-- notices.py          one-time messages after redirects
 |   |-- app_settings.py     Settings page values (data/app_settings.json): portal name, team name, default theme, rows per page
@@ -299,7 +301,7 @@ Recruitment_Tracker_v1-0/
 |                  tracker/ (dashboard, candidates, candidate_form [Add + Edit], candidate_detail, candidate_delete, candidates_bulk_delete, candidates_import, interviews, departments [Master Lists], reports, activity [Admin change history], settings, data_error, login [sign-in], password_change [old address, redirects to Profile], db_error [database down], users [Admin logins list and add], user_form [edit one login], profile [own Full Name and password])
 |-- static/css/    themes.css (colours), base.css (shared), dashboard.css, candidates.css, forms.css, detail.css, interviews.css, masters.css, reports.css, settings.css, login.css, users.css, profile.css
 |-- static/js/     theme.js, candidates.js (filters, Export menus, Actions menu, bulk selection), option_adder.js (+ button, Referred By), documents.js (document rows, delete confirm), interviews.js (Update form, filters), masters.js (Manage rows, search, confirmations), reports.js (custom dates, print, auto-apply), settings.js (reset theme)
-|-- tests/         run_checks.py (self-check of the whole portal), db_checks.py (SQL storage + login roles + activity trail on a temporary SQLite)
+|-- tests/         run_checks.py (self-check of the whole portal), db_checks.py (SQL storage + login roles + activity trail on a temporary SQLite), fake_av.sh (fake scanner for the virus-scan checks)
 |-- .github/workflows/checks.yml   GitHub Actions: run tests/run_checks.py on every push / pull request
 |-- tools/         create_database.py (creates the SQL Server database, saves its address), changelog_add.py, reset_demo_data.py, backup_data.py (zip of data + documents + DB export), restore_backup.py (from a DB export / daily copy)
 |-- data/          created at run time (db_server.txt, secret_key.txt, admin_recovery.txt [temporary, deleted after the change], documents/<Sr. No.>/; JSON fallback: candidates.json / options.json / documents.json; backups/, import_staging/, notices/); never shipped in zips
@@ -337,7 +339,7 @@ python manage.py runserver 0.0.0.0:8012
 ```
 (or double-click `database\Setup-RecruitmentTracker-v1-0.bat` once, then `run_server.bat`). Open `http://<this-PC-IP>:8012` and sign in.
 With no SQL Server on the test PC, run everything with `set RT_DB_ENGINE=sqlite` and a temporary `RT_DB_PATH`, or use the offline fallback `set RT_DB_ENGINE=none`.
-Checks: `python tests/run_checks.py` (277 checks; includes `tests/db_checks.py` on a temporary SQLite for SQL storage, indexes, snapshot restore, login roles and the activity trail), `python manage.py check`, `python -m pyflakes tracker config tools tests`. Reset test data with `python tools/reset_demo_data.py`.
+Checks: `python tests/run_checks.py` (319 checks; includes `tests/db_checks.py` on a temporary SQLite for SQL storage, indexes, snapshot restore, login roles and the activity trail), `python manage.py check`, `python -m pyflakes tracker config tools tests`. Reset test data with `python tools/reset_demo_data.py`.
 
 ## 8. Rules for working on this project
 

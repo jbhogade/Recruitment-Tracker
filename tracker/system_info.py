@@ -14,7 +14,7 @@ from importlib import metadata
 import django
 from django.conf import settings
 
-from . import backups, data_store, documents, sql_backup
+from . import antivirus, backups, data_store, documents, sql_backup
 from .candidate_rules import OPTION_FIELDS
 #-------------- End of the code ------------------------------
 
@@ -50,6 +50,7 @@ def data_overview():
         "sql_backup_available": sql_backup.is_available(),
         "sql_backup_folder": str(sql_backup.backup_folder()),
         "sql_backup_keep": sql_backup.keep_count(),
+        "av": antivirus.state(),
     }
 #-------------- End of the code ------------------------------
 

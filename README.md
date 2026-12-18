@@ -92,6 +92,7 @@ Recruitment_Tracker_v1-0/
 |   |-- candidate_rules.py     Field rules + accepted column names (Add / Edit form and Import use the same rules)
 |   |-- backups.py             Automatic daily safety copies of the JSON files (fallback)
 |   |-- dummy_data.py          FAKE candidate records used to create the first demo data
+|   |-- antivirus.py           Optional virus scan of uploaded documents (RT_AV_SCAN_CMD, RT_AV_SCAN_TIMEOUT, RT_AV_FAIL_OPEN)
 |   |-- documents.py           Candidate documents: allowed file types, checks, storage (list in SQL Server)
 |   |-- file_io.py             Reads / writes CSV, XLSX and XLS files
 |   |-- import_export.py       Export, Template and Import checking logic
@@ -132,6 +133,7 @@ Recruitment_Tracker_v1-0/
 |-- tests/
 |   |-- run_checks.py          Self-check of the whole portal (see "Checking the portal" below)
 |   |-- db_checks.py           Self-check of the SQL storage, login roles and activity trail (temporary SQLite)
+|   |-- fake_av.sh             Fake antivirus scanner script used by the virus-scan checks (not part of the portal)
 |-- tools/
     |-- changelog_add.py       Adds a timestamped line to CHANGELOG.md
     |-- create_database.py     Creates the SQL Server database and remembers its address
@@ -283,13 +285,13 @@ Menu: **Reports**.
 2. **Key numbers:** Candidates, Interviewed, Selected, Joined, Rejected, In process, **Selection rate** and **Join rate**, plus a **hiring funnel** (Candidates > Interviewed > Selected or joined > Joined).
 3. **Compared with the previous period:** the same eight key numbers side by side with the same length of time just before the chosen period (same department, office and source filters), with the change (for example "+5" or "-4 pts"). Hidden for **All dates** and for a custom range without both dates. Example: on 18 Dec, *This month* (1–31 Dec) is compared with 31 Oct–30 Nov (31 days).
 4. **Table with seven views** (tabs): by department, office, position, source, interviewer, referring employee, month. Columns: Candidates, Interviewed, No-show, Selected, Joined, Rejected, On hold, Pending, Selection rate, Join rate, Average expected CTC, with a **Total** row. Click a name (or Total) to see exactly those candidates in the Candidates list.
-4. **Export** the table as **CSV, Excel (.xlsx) or Excel 97-2003 (.xls)** (with the Total row), or press **Print** for a clean paper / PDF version without menu and buttons.
+5. **Export** the table as **CSV, Excel (.xlsx) or Excel 97-2003 (.xls)** (with the Total row), or press **Print** for a clean paper / PDF version without menu and buttons.
 
 How the numbers are counted: *Interviewed* = Interview Status Completed. *Selected, Joined, Rejected, On hold, Pending* = Final Status. *Selection rate* = (Selected + Joined) / (Selected + Joined + Rejected). *Join rate* = Joined / (Selected + Joined). A dash means there is nothing to divide yet. The report by referring employee counts only candidates that came through an employee referral.
 
 ### Optional virus scanning
 
-- **Virus scan (optional):** set `RT_AV_SCAN_CMD` to an antivirus command that accepts the file path as its last argument (for example ClamAV `clamscan --no-summary` or Windows Defender `"C:\Program Files\Windows Defender\MpCmdRun.exe" -Scan -ScanType 3 -File`). Each uploaded document is scanned before it is attached; an infected or unscannable file is refused with a reason. Without `RT_AV_SCAN_CMD` scanning is off. `RT_AV_SCAN_TIMEOUT` (default 30 s, 5-120) and `RT_AV_FAIL_OPEN=1` control the timeout and whether a scanner error lets the file through.
+- **Virus scan (optional):** set `RT_AV_SCAN_CMD` to an antivirus command that accepts the file path as its last argument (for example ClamAV `clamscan --no-summary` or Windows Defender `"C:\Program Files\Windows Defender\MpCmdRun.exe" -Scan -ScanType 3 -File`). Each uploaded document is scanned (on a temporary copy that keeps its original file name) before it is attached. Exit code 0 means clean; exit code 1 or a detection word in the output (for example "FOUND") means infected and the file is refused and never saved; any other exit code, a missing scanner or a timeout is a scanner error and the file is refused too. Without `RT_AV_SCAN_CMD` scanning is off. `RT_AV_SCAN_TIMEOUT` (seconds, default 30, allowed 5 to 120) sets the scanner time limit. `RT_AV_FAIL_OPEN=1` lets a file through when the scanner itself fails (infected files are still refused). The Settings page System facts show whether scanning is on, the command and the limit; infected / error refusals are written to the Activity trail and the portal log.
 
 ## 5d. Backups, safety and settings
 
@@ -329,13 +331,13 @@ Menu: **Settings**. Three parts:
 
 1. **Portal** (the only part you can change here): **Portal name** (menu, browser tab), **Team or company name** (under the portal name and at the top of printed reports), **Default theme** (used on every PC where nobody has picked a theme yet; people who picked one keep their own; the button "Use the default theme in this browser" forgets your own pick), **Rows per page on the Candidates list** (the standard number; the list keeps its own choice too). Wrong values are explained and nothing is saved until all are correct.
 2. **Saved data and backup:** where the data folder is, how many candidates, documents (and their size), names added with +, free disk space and the daily safety copies. **Download full backup (zip)** gives one file with everything (candidates, documents, settings, daily copies). It holds personal data, so keep it safe.
-3. **System** (read-only, plus one Admin action): portal version, Python / Django / Excel library versions, time zone and time, whether technical error pages are on (start with `set RT_DEBUG=0` for the HR team), the addresses the portal accepts, the database and login state and the limits (document size, import size ...), which are changed in `config/settings.py`. When SQL Server is in use, **Create SQL Server backup (.bak)** writes a compressed database backup to `RT-v1-SQL-DB-BACKUP` in the project folder.
+3. **System** (read-only, plus one Admin action): portal version, Python / Django / Excel library versions, time zone and time, whether technical error pages are on (start with `set RT_DEBUG=0` for the HR team), the addresses the portal accepts, the database and login state, whether the optional virus scan is on (and its command / limit), and the limits (document size, import size ...), which are changed in `config/settings.py`. When SQL Server is in use, **Create SQL Server backup (.bak)** writes a compressed database backup to `RT-v1-SQL-DB-BACKUP` in the project folder.
 
 Only an **Admin** can open Settings, download the zip backup or create the SQL Server `.bak`; HR and Viewer accounts cannot. The settings themselves are kept in `data/app_settings.json` (they are not candidate data).
 
 ## 5g. Checking the portal (self-check)
 
-Run `python tests/run_checks.py` in the project folder (with the virtual environment active, as `run_server.bat` does). It tries every important feature on a **temporary copy** of the data (your real candidates are never touched) and prints PASS / FAIL for each check: pages, add / edit / delete, import / export / template in all three file types, documents, Marathi / Hindi text, master lists, interviews, reports (numbers compared with an independent count), settings, backups, damaged-file protection and error pages. At the end it shows `N checks, N passed, 0 FAILED` (277 checks at the time of writing).
+Run `python tests/run_checks.py` in the project folder (with the virtual environment active, as `run_server.bat` does). It tries every important feature on a **temporary copy** of the data (your real candidates are never touched) and prints PASS / FAIL for each check: pages, add / edit / delete, import / export / template in all three file types, documents, Marathi / Hindi text, master lists, interviews, reports (numbers compared with an independent count), settings, backups, damaged-file protection and error pages. At the end it shows `N checks, N passed, 0 FAILED` (319 checks at the time of writing).
 
 The normal checks use the JSON fallback, so they need **no SQL Server**. Two further checks start `tests/db_checks.py` in a separate process with a **temporary SQLite database**: the whole SQL storage (candidate pages' data functions, Sr. No. never reused, options, documents, export / import / reset) and the login roles + activity trail (anonymous redirect, wrong password, Viewer read-only, HR edits but no Settings / Users / delete, Admin everything including the Users page, sign out, Admin recovery, forced password change, the `ensure_admin` command and the recorded changes). This proves the database, login and activity code without a SQL Server on the test PC.
 Options: `--quiet` (only failures and the summary), or a word to run one section, for example `python tests/run_checks.py reports`.

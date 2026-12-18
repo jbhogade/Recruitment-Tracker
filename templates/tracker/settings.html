@@ -101,6 +101,7 @@
         <div><dt>Addresses accepted</dt><dd class="s-small">{{ system.allowed_hosts }}</dd></div>
         <div><dt>Database</dt><dd class="s-small">{{ system.database }}</dd></div>
         <div><dt>Login / roles</dt><dd>{{ system.login }}</dd></div>
+        <div><dt>Virus scan</dt><dd class="s-small">{{ data.av.text }}{% if data.av.configured %}<br>Command: <code>{{ data.av.command }}</code>{% endif %}</dd></div>
         <div>
           <dt>SQL Server backup</dt>
           <dd>

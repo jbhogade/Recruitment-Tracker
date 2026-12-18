@@ -583,6 +583,29 @@ def check_auth():
     check("Change history" in detail_html and "Status changed" in detail_html,
           "the candidate page shows its own change history")
 
+    # ---- Virus scan refusals in SQL mode: activity row + portal log ----
+    from django.test import override_settings
+    script = str(Path(__file__).resolve().parent / "fake_av.sh")
+    with override_settings(AV_SCAN_CMD=f"{script} --scan", AV_SCAN_TIMEOUT=5):
+        refused = hr_client.post("/candidates/35/documents/upload/",
+                                 {"doc_type_0": "CV / Resume", "doc_file_0": Upload("infected.pdf", PDF)}, **host)
+        refused_text = refused.content.decode() if refused.status_code == 200 else ""
+        if not refused_text:
+            refused_text = hr_client.get(refused["Location"].split("#")[0], **host).content.decode()
+        check(AuditEntry.objects.filter(action="document_infected", sr_no=35,
+                                        actor_name="check_hr").exists()
+              and "antivirus scanner found a threat" in refused_text
+              and not documents.list_documents(35),
+              "an infected upload is refused, not stored and recorded in Activity")
+        hr_client.post("/candidates/35/documents/upload/",
+                       {"doc_type_0": "CV / Resume", "doc_file_0": Upload("error.pdf", PDF)}, **host)
+        check(AuditEntry.objects.filter(action="document_scan_error", sr_no=35).exists()
+              and not documents.list_documents(35),
+              "a scanner error is recorded in Activity as a refused upload")
+        log_text = (settings.DATA_DIR / "logs" / "portal.log").read_text(encoding="utf-8")
+        check("Virus scan refused an uploaded document for Sr. No. 35" in log_text,
+              "the refusal is written to the portal log")
+
     with patch("tracker.audit.AuditEntry.objects.create", side_effect=DatabaseError("activity table down")):
         survived = hr_client.post("/candidates/add/", raw_person(name="Audit Failure", contact="9811100099",
                                                                  interview_date="2026-12-11"), **host)
