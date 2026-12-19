@@ -107,7 +107,7 @@
             <td class="log-summary">{{ entry.summary }}</td>
             <td>{% if entry.target %}{{ entry.target }}{% else %}&ndash;{% endif %}</td>
             <td>
-              {% if entry.sr_no and entry.action != "candidate_delete" %}
+              {% if entry.sr_no and entry.action != "candidate_delete" and entry.sr_no in existing_sr_nos %}
                 <a href="{% url 'tracker:candidate_detail' entry.sr_no %}">{{ entry.sr_no }}</a>
               {% elif entry.sr_no %}{{ entry.sr_no }}{% else %}-{% endif %}
             </td>

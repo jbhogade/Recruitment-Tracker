@@ -3,7 +3,7 @@
 Project guide for Claude (and any developer). Read this first.
 **Keep this file up to date after EVERY update** (see "Rules for working on this project" at the bottom).
 
-**Last updated:** 2026-12-19 (after: Admin Report / Log Report - permanent PortalLog table, download-only report page)
+**Last updated:** 2026-12-19 (after: Admin Report / Log Report - deleted candidate Sr. No. shown as plain text on Activity / Admin Report)
 
 ---
 
@@ -212,6 +212,8 @@ Sidebar menu: Dashboard, Candidates, Interviews, Master Lists (URL /departments/
 - Admin only (`@require_roles("Admin")`), hidden in offline mode (`AUTH_ENABLED` false). `AuditEntry` keeps who (username + role as text, so it survives a deleted login), when, action, summary, target, optional Sr. No. and a JSON of old / new values; indexes on action + time and Sr. No. + time. `audit.record(request, action, summary, sr_no=..., target=..., changes=...)` is called after candidate add / edit / delete, quick status, interview update, document add / delete, import, master add / rename / merge / delete, settings save, login add / edit, SQL `.bak` and backup zip; a database failure is logged and never blocks the save. `audit.diff` / `summarize` build the old -> new text; `audit.enabled()` needs `AUTH_ENABLED` + `USE_SQL_STORAGE`.
 - The page searches summary / target / username and filters by change type (50 per page, newest first). The candidate details page shows its latest 30 entries under "Change history". `AuditEntry.action_label` / `role_label` use `audit.ACTION_LABELS` / `access.role_label`.
 
+**Deleted candidate links (2026-12-19):** on `/activity/` and `/admin-report/` the Candidate column links to `/candidates/<Sr. No.>/` only while that Sr. No. still exists (`data_store.candidate_sr_nos()`; `views.activity` / `views.log_report_page` pass `existing_sr_nos`). After a candidate is deleted the number is shown as plain text, so no dead link is left in the history.
+
 **Admin Report / Log Report** (`/admin-report/` + `/admin-report/download/`, `tracker/log_report.py`; migration `0008_portal_log.py`)
 - Admin only (`@require_roles("Admin")`), hidden in offline mode (`log_report.enabled()` needs `AUTH_ENABLED` + `USE_SQL_STORAGE`; the page redirects to the Dashboard). `PortalLog` keeps `created_at`, `actor` (FK nullable `SET_NULL`, survives a deleted login), `actor_name`, `actor_role`, `ip` (45), `action`, `category` (sign_in / candidates / documents / master_lists / settings / users / backup / security / other), optional `sr_no`, `target`, `summary`, `changes` (JSON text) and four indexes (created_at; action + created_at; actor_name + created_at; category + created_at).
 - `log_report.record(request, action, summary, sr_no=..., target=..., changes=..., category=...)` adds a row; a database error is logged to `tracker.log_report` and never blocks the save. `audit.record()` mirrors every Activity change into `PortalLog` with the IP address; sign-in / sign-out / wrong password / lock / Admin recovery / Profile saved / refused action (`access_denied` in `require_roles` and bulk delete) / Admin Report download are recorded directly. Row labels: `PortalLog.action_label`, `category_label`, `role_label`.
@@ -220,7 +222,7 @@ Sidebar menu: Dashboard, Candidates, Interviews, Master Lists (URL /departments/
 
 **Self-check script** (`tests/run_checks.py`, user-visible: README "Checking the portal")
 - Runs the whole portal on a temporary data folder with Django's test client (no extra packages): 323 checks in sections pages, candidates, files, unicode, documents, masters, interviews, reports, settings, dashboard, tools, security, safety, logreport, conventions, database, auth. `python tests/run_checks.py [--quiet] [section words]`. It was added after a reset of the working environment lost all earlier ad-hoc test scripts.
-- The normal checks force `RT_DB_ENGINE=none` / `RT_AUTH=0` so they stay independent of SQL Server. `check_database` and `check_auth` start `tests/db_checks.py` in a separate process with a temporary SQLite database (`RT_DB_ENGINE=sqlite`), so the whole ORM storage and the role checks run without a real SQL Server (48 + 141 checks, including indexes, snapshot v2 / restore, restore tool confirmation, Users, Profile, Admin recovery, forced password change, wrong-password lockout, session length, the activity trail and the Admin Report).
+- The normal checks force `RT_DB_ENGINE=none` / `RT_AUTH=0` so they stay independent of SQL Server. `check_database` and `check_auth` start `tests/db_checks.py` in a separate process with a temporary SQLite database (`RT_DB_ENGINE=sqlite`), so the whole ORM storage and the role checks run without a real SQL Server (48 + 147 checks, including indexes, snapshot v2 / restore, restore tool confirmation, Users, Profile, Admin recovery, forced password change, wrong-password lockout, session length, the activity trail and the Admin Report).
 - **When you add a feature, add a `check_...` function and list it in `SECTIONS`** (keep the comment-block convention). A check should compare with an independent calculation where possible, and it must be able to fail (try breaking the code once to see it fail).
 
 **Second recheck (2026-11-28): what was found and fixed**

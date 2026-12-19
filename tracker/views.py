@@ -737,6 +737,7 @@ def activity(request):
         "active_nav": "activity",
         "data": data,
         "actions": audit.ACTION_LABELS,
+        "existing_sr_nos": data_store.candidate_sr_nos(),
     })
 #-------------- End of the code ------------------------------
 
@@ -757,6 +758,7 @@ def log_report_page(request):
         "data": data,
         "categories": log_report.category_choices(),
         "actions": log_report.action_choices(),
+        "existing_sr_nos": data_store.candidate_sr_nos(),
         "export_links": _file_links("tracker:log_report_export", query),
     })
 
