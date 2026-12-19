@@ -8,6 +8,7 @@
 #        UserProfile      - role of a login account (Admin / HR / Viewer)
 #        LoginAttempt     - wrong passwords per username + IP (slows down guessing)
 #        AuditEntry       - who changed what, when, with the old / new values
+#        PortalLog        - permanent Admin report of every portal activity (download only)
 # ==========================================================================
 
 #-------------- Start Code for Imports -----------------
@@ -200,6 +201,68 @@ class AuditEntry(models.Model):
     def action_label(self):
         from .audit import label
         return label(self.action)
+
+    @property
+    def role_label(self):
+        from .access import role_label
+        return role_label(self.actor_role) if self.actor_role else ""
+#-------------- End of the code ------------------------------
+
+
+#-------------- Start Code for Admin Report / Log Report table -----------------
+class PortalLog(models.Model):
+    """One line of the permanent Admin report: who did what, when and from which IP address.
+    Rows are only added. There is no page or tool to change or clear them (download only)."""
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                              related_name="portal_logs")
+    actor_name = models.CharField(max_length=150, blank=True, default="")
+    actor_role = models.CharField(max_length=20, blank=True, default="")
+    ip = models.CharField(max_length=45, blank=True, default="")
+    action = models.CharField(max_length=40)
+    category = models.CharField(max_length=20, default="other")
+    sr_no = models.IntegerField(null=True, blank=True)
+    target = models.CharField(max_length=150, blank=True, default="")
+    summary = models.CharField(max_length=300)
+    changes = models.TextField(blank=True, default="")
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        verbose_name = "Portal log entry"
+        verbose_name_plural = "Portal log entries"
+        indexes = [
+            models.Index(fields=["created_at"], name="tracker_portallog_created_idx"),
+            models.Index(fields=["action", "created_at"], name="tracker_portallog_action_idx"),
+            models.Index(fields=["actor_name", "created_at"], name="tracker_portallog_actor_idx"),
+            models.Index(fields=["category", "created_at"], name="tracker_portallog_category_idx"),
+        ]
+
+    def __str__(self):
+        return f"{self.created_at:%d %b %Y %H:%M} {self.actor_name or '-'} [{self.ip or '-'}] {self.summary}"
+
+    def delete(self, *args, **kwargs):
+        raise RuntimeError("Portal log entries cannot be deleted; the report is download only.")
+
+    def file_row(self):
+        """One row for the downloaded file (CSV / XLSX / XLS), same columns as the page."""
+        from .log_report import export_row
+        return export_row(self)
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding or self.pk is not None:
+            raise RuntimeError("Portal log entries are kept permanently and cannot be changed.")
+        return super().save(*args, **kwargs)
+
+    @property
+    def action_label(self):
+        from .log_report import label
+        return label(self.action)
+
+    @property
+    def category_label(self):
+        from .log_report import category_label
+        return category_label(self.category)
 
     @property
     def role_label(self):

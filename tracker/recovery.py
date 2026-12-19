@@ -21,7 +21,7 @@ from django.contrib.auth import get_user_model
 from django.db import transaction
 
 from .models import UserProfile
-from . import login_guard
+from . import login_guard, log_report
 
 RECOVERY_FILENAME = "admin_recovery.txt"
 #-------------- End of the code ------------------------------
@@ -138,5 +138,8 @@ def ensure_admin_account(username=None, password=None, force=False):
             result["password_file_error"] = str(problem)
     else:
         remove_recovery_file()                     # a password was supplied: no temporary file needed
+    log_report.record(None, "admin_recovery",
+                      f"{'Recreated' if created else 'Reset'} Admin login {username} with a temporary password",
+                      target=username, category="sign_in")
     return result
 #-------------- End of the code ------------------------------

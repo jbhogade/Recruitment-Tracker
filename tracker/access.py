@@ -68,6 +68,11 @@ def require_roles(*roles):
         @wraps(view)
         def wrapper(request, *args, **kwargs):
             if settings.AUTH_ENABLED and role_of(getattr(request, "user", None)) not in roles:
+                from . import log_report
+                user = getattr(request, "user", None)
+                log_report.record(request, "access_denied",
+                                  f"Refused {request.method} {request.path} for {getattr(user, 'get_username', lambda: '-')()}",
+                                  target=request.path[:150], category="security")
                 raise PermissionDenied("Your role does not allow this action.")
             return view(request, *args, **kwargs)
 

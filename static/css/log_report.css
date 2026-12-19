@@ -1,0 +1,21 @@
+/* ==========================================================================
+   File : static/css/log_report.css
+   What : Styles used ONLY by the Admin Report / Log Report page.
+          Buttons, panels, filters, menus and the table come from base.css /
+          candidates.css.
+   ========================================================================== */
+
+/*-------------- Start Code for Admin Report layout -----------------*/
+.log-head { margin-bottom: 0; }
+.log-filters form { grid-template-columns: repeat(4, 1fr); }
+.log-table { min-width: 1400px; }
+.log-table .log-ip { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.log-table .log-summary { white-space: normal; min-width: 260px; }
+.log-table td { vertical-align: top; }
+/*-------------- End of the code ------------------------------ */
+
+
+/*-------------- Start Code for Admin Report on small screens -----------------*/
+@media (max-width: 1000px) { .log-filters form { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 560px)  { .log-filters form { grid-template-columns: 1fr; } .log-filters .filters__search { grid-column: auto; } }
+/*-------------- End of the code ------------------------------ */

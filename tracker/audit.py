@@ -127,13 +127,17 @@ def record(request, action, summary, sr_no=None, target="", changes=None):
             detail = str(changes)
         detail = detail[:MAX_CHANGES]
     try:
-        return AuditEntry.objects.create(
+        entry = AuditEntry.objects.create(
             actor=actor, actor_name=name, actor_role=role, action=action, sr_no=sr_no,
             target=(target or "")[:150], summary=(summary or label(action))[:300], changes=detail,
         )
     except DatabaseError:
         logger.exception("Could not write the activity entry %s", action)
         return None
+    # The permanent Admin report keeps the same activity with the IP address (never blocks the save).
+    from . import log_report
+    log_report.record(request, action, entry.summary, sr_no=sr_no, target=target, changes=changes)
+    return entry
 #-------------- End of the code ------------------------------
 
 

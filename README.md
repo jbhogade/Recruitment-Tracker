@@ -78,7 +78,7 @@ Recruitment_Tracker_v1-0/
 |-- tracker/                   The Recruitment Tracker app
 |   |-- views.py               One function per page / download / button action
 |   |-- urls.py                Page addresses (including login / logout)
-|   |-- models.py              SQL Server tables: Candidate, Sequence, OptionValue, Document, UserProfile, LoginAttempt, AuditEntry
+|   |-- models.py              SQL Server tables: Candidate, Sequence, OptionValue, Document, UserProfile, LoginAttempt, AuditEntry, PortalLog
 |   |-- migrations/            The migration that creates those tables
 |   |-- data_store_sql.py      SQL Server storage (same functions as the JSON fallback)
 |   |-- data_store.py          Chooses SQL Server or the JSON fallback (data/candidates.json)
@@ -102,6 +102,7 @@ Recruitment_Tracker_v1-0/
 |   |-- users.py               Users page: list / add / edit logins (Admin only)
 |   |-- profile.py             Own Profile: Full Name and optional password change
 |   |-- audit.py               Activity trail: records who changed what, with old / new values
+|   |-- log_report.py          Admin Report / Log Report: permanent activity log (PortalLog), search, filters, export
 |   |-- notices.py             One-time messages shown after a redirect
 |   |-- app_settings.py        The settings of the Settings page (portal name, team name, default theme, rows per page)
 |   |-- system_info.py         Read-only facts shown on the Settings page
@@ -114,12 +115,12 @@ Recruitment_Tracker_v1-0/
 |   |-- 404.html, 500.html, 403_csrf.html   Friendly "not found", "something went wrong", "form expired" pages
 |   |-- partials/              _sidebar, _topbar, _option_field (dropdown with + button), _document_rows / _document_row (file upload rows)
 |   |-- tracker/               dashboard, candidates, candidate_form (Add and Edit), candidate_detail, candidate_delete,
-|                              candidates_bulk_delete (confirm several deletes), candidates_import, interviews, departments (Master Lists), reports, activity (Admin change history), settings, data_error,
+|                              candidates_bulk_delete (confirm several deletes), candidates_import, interviews, departments (Master Lists), reports, activity (Admin change history), log_report (Admin Report / Log Report), settings, data_error,
 |                              login (sign-in page), password_change (old address, redirects to Profile), db_error (SQL Server not reachable),
 |                              users (Admin logins list and add), user_form (edit one login), profile (own Full Name and password)
 |-- static/
 |   |-- css/                   themes.css (colours), base.css (shared), and one file per page type:
-|   |                          dashboard, candidates, forms, detail, interviews, masters, reports, settings, login, users, profile
+|   |                          dashboard, candidates, forms, detail, interviews, masters, reports, settings, login, users, profile, log_report
 |   |-- js/                    theme.js (theme switcher), candidates.js (filters, menus, Actions menu, bulk selection), option_adder.js (+ button, Referred By),
 |                              documents.js (document rows), interviews.js (Update form), masters.js (Manage rows, search), reports.js (custom dates, print), settings.js (reset theme)
 |-- data/                      Created automatically. BACK UP THIS FOLDER (tools/backup_data.py)
@@ -132,7 +133,7 @@ Recruitment_Tracker_v1-0/
 |   |-- import_staging/, notices/          temporary files
 |-- tests/
 |   |-- run_checks.py          Self-check of the whole portal (see "Checking the portal" below)
-|   |-- db_checks.py           Self-check of the SQL storage, login roles and activity trail (temporary SQLite)
+|   |-- db_checks.py           Self-check of the SQL storage, login roles, activity trail and Admin Report (temporary SQLite)
 |   |-- fake_av.sh             Fake antivirus scanner script used by the virus-scan checks (not part of the portal)
 |-- tools/
     |-- changelog_add.py       Adds a timestamped line to CHANGELOG.md
@@ -337,9 +338,9 @@ Only an **Admin** can open Settings, download the zip backup or create the SQL S
 
 ## 5g. Checking the portal (self-check)
 
-Run `python tests/run_checks.py` in the project folder (with the virtual environment active, as `run_server.bat` does). It tries every important feature on a **temporary copy** of the data (your real candidates are never touched) and prints PASS / FAIL for each check: pages, add / edit / delete, import / export / template in all three file types, documents, Marathi / Hindi text, master lists, interviews, reports (numbers compared with an independent count), settings, backups, damaged-file protection and error pages. At the end it shows `N checks, N passed, 0 FAILED` (319 checks at the time of writing).
+Run `python tests/run_checks.py` in the project folder (with the virtual environment active, as `run_server.bat` does). It tries every important feature on a **temporary copy** of the data (your real candidates are never touched) and prints PASS / FAIL for each check: pages, add / edit / delete, import / export / template in all three file types, documents, Marathi / Hindi text, master lists, interviews, reports (numbers compared with an independent count), settings, backups, damaged-file protection and error pages. At the end it shows `N checks, N passed, 0 FAILED` (323 checks at the time of writing).
 
-The normal checks use the JSON fallback, so they need **no SQL Server**. Two further checks start `tests/db_checks.py` in a separate process with a **temporary SQLite database**: the whole SQL storage (candidate pages' data functions, Sr. No. never reused, options, documents, export / import / reset) and the login roles + activity trail (anonymous redirect, wrong password, Viewer read-only, HR edits but no Settings / Users / delete, Admin everything including the Users page, sign out, Admin recovery, forced password change, the `ensure_admin` command and the recorded changes). This proves the database, login and activity code without a SQL Server on the test PC.
+The normal checks use the JSON fallback, so they need **no SQL Server**. Two further checks start `tests/db_checks.py` in a separate process with a **temporary SQLite database**: the whole SQL storage (candidate pages' data functions, Sr. No. never reused, options, documents, export / import / reset) and the login roles + activity trail + Admin Report (anonymous redirect, wrong password, Viewer read-only, HR edits but no Settings / Users / delete, Admin everything including the Users page, sign out, Admin recovery, forced password change, the `ensure_admin` command, the recorded changes, permanent `PortalLog` rows, download-only report and its CSV / XLSX / XLS export; 141 checks). This proves the database, login, activity and Admin Report code without a SQL Server on the test PC.
 Options: `--quiet` (only failures and the summary), or a word to run one section, for example `python tests/run_checks.py reports`.
 It also guards the rules from your first message: every code file must have matching `Start Code for ...` / `End of the code` comment blocks, batch files must keep Windows line endings, all five themes must stay readable, and README / CLAUDE.md must mention every module, tool and page. The tools `backup_data.py`, `restore_backup.py` and `reset_demo_data.py` are tested too.
 Run it after every update and before the HR team starts using a new version.
@@ -388,13 +389,15 @@ If GitHub reports a **conflict**, someone changed the same lines on GitHub: open
 
 | Shown as | Stored as | Can do |
 |---|---|---|
-| **Admin** | `Admin` | Everything: all pages, add / edit / import, documents, master lists, **delete**, **Settings**, **Users**, full backup. |
+| **Admin** | `Admin` | Everything: all pages, add / edit / import, documents, master lists, **delete**, **Settings**, **Users**, **Admin Report**, full backup. |
 | **Operator (HR)** | `HR` | Day-to-day work: add / edit / import candidates, quick status, interviews, documents, master lists. Cannot delete candidates or open Settings / Users. |
 | **Viewer Only / Auditor** | `Viewer` | Read only: can open every page and document, but every change is refused and the buttons are hidden / a read-only note is shown. Reports export / print stay allowed. |
 
 **Users page** (menu **Users**, Admin only): list every login (username, Full Name, role, Active / Off, last sign-in), add a login, and edit Full Name / role / Active / password. Full Name is required. A new or reset password must be changed at the next sign-in. The last active Admin cannot be switched Off or demoted; you cannot switch your own account Off. Accounts are not deleted from the page (Off is enough). The command `python manage.py add_user priya --role HR` still works if you prefer the command line.
 
 **Activity** (menu **Activity**, Admin only): every recorded change, newest first, with who made it and when. Search by candidate, value or username, or show only one change type. Candidate add / edit / delete, quick status, interview update, documents, import, master lists, settings, logins and backups are recorded with the old and the new value. The candidate details page shows its own latest 30 changes under **Change history**. Activity is stored in the `AuditEntry` table and there is no automatic clean-up yet.
+
+**Admin Report / Log Report** (menu **Admin Report**, `/admin-report/`, Admin only): a permanent record of every portal activity, kept in the `PortalLog` table: sign-in, sign-out, wrong password, sign-in lock, Admin recovery, Profile saved, every change mirrored from Activity, refused actions (wrong role) and Admin Report downloads. Each row shows when, username, role, IP address, category, activity, details (old / new values), target and candidate Sr. No. Search and filter by category, activity and date range, then **Download report** as CSV / XLSX / XLS (all rows matching the filters, not only one page). The page is **read only**: there is no button or address to change, delete or clear the records, and the model itself refuses changes and deletes. A database problem while writing a log line is written to the portal log and never blocks the save.
 
 The top bar shows your **Full Name** (click it for **Profile** at `/profile/`) and your role. On Profile you can change your Full Name and your own password. Role is not changed there. `/password-change/` redirects to Profile. For a forgotten **Admin** password, use `python manage.py ensure_admin --force`. Sign out with the **Sign out** button (a form post, so another website cannot sign people out).
 
@@ -480,7 +483,7 @@ Quick guide for common edits:
 
 - **One place chooses the storage:** `config/settings.py` -> `RT_DB_ENGINE` (`sqlserver` default, `sqlite` self-check, `none` JSON fallback). `USE_SQL_STORAGE` and `AUTH_ENABLED` follow it.
 - **Same functions, two stores:** `tracker/data_store.py` (JSON fallback) and `tracker/data_store_sql.py` (ORM). When a database is configured, `data_store.py` forwards every function to `data_store_sql.py`, so pages, Import / Export and the tools do not know which store is used. Keep the dictionary keys identical when changing one of them.
-- **Tables:** `tracker/models.py` (Candidate, Sequence, OptionValue, Document, UserProfile, LoginAttempt, AuditEntry). Change a model, then `python manage.py makemigrations tracker` and `python manage.py migrate`. The `Sequence` row is locked with `select_for_update` so two people saving at the same moment cannot get the same Sr. No.; numbers are never reused.
+- **Tables:** `tracker/models.py` (Candidate, Sequence, OptionValue, Document, UserProfile, LoginAttempt, AuditEntry, PortalLog). Change a model, then `python manage.py makemigrations tracker` and `python manage.py migrate`. The `Sequence` row is locked with `select_for_update` so two people saving at the same moment cannot get the same Sr. No.; numbers are never reused.
 - **Documents:** the file stays in `data/documents/<Sr. No.>/`; `tracker/documents.py` writes the list to the `tracker_document` table when a database is used (JSON `documents.json` otherwise).
 - **Roles:** `tracker/access.py` (`role_of`, `can_edit`, `is_admin`, `require_roles`). Views that change data carry a decorator; templates use `can_edit` / `is_admin` from `tracker/context_processors.py`.
 - **First Admin / team accounts:** `python manage.py initdb` and `python manage.py add_user`; both are safe to run again (the Admin command does not reset an existing password).
