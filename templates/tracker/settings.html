@@ -88,6 +88,23 @@
   <!-- ------------- End of the code ------------------------------ -->
 
 
+  <!-- ------------- Start Code for SQL Database Backup (Admin only, SQL Server mode) ----------------- -->
+  <section class="panel" aria-labelledby="sql-backup-title">
+    <h2 id="sql-backup-title" class="panel__title">SQL Database Backup</h2>
+    {% if data.sql_backup_available %}
+      <form method="post" action="{% url 'tracker:settings_sql_backup' %}" class="s-sql-backup" data-sql-backup>
+        {% csrf_token %}
+        <button type="submit" class="btn btn--primary">Create SQL Server backup (.bak)</button>
+        <span class="s-sql-backup__status" role="status" hidden>Creating a compressed SQL Server backup...</span>
+      </form>
+      <p class="field__hint">SQL Server writes a compressed backup to <code>{{ data.sql_backup_folder }}</code> (folder created if missing) as <code>Recruitment-Tracker-v1-0-DDMMYYYY-HHMMSS.bak</code>. The SQL Server service account must be able to write to that folder; on a remote SQL Server the path must exist on that server. Newest {{ data.sql_backup_keep }} portal backups are kept; older ones are removed after a new backup succeeds.</p>
+    {% else %}
+      <p class="field__hint s-note">Not available: the portal is not using SQL Server.</p>
+    {% endif %}
+  </section>
+  <!-- ------------- End of the code ------------------------------ -->
+
+
   <!-- ------------- Start Code for System (read-only) ----------------- -->
   <section class="panel s-wide" aria-labelledby="system-title">
     <h2 id="system-title" class="panel__title">System</h2>
@@ -102,21 +119,6 @@
         <div><dt>Database</dt><dd class="s-small">{{ system.database }}</dd></div>
         <div><dt>Login / roles</dt><dd>{{ system.login }}</dd></div>
         <div><dt>Virus scan</dt><dd class="s-small">{{ data.av.text }}{% if data.av.configured %}<br>Command: <code>{{ data.av.command }}</code>{% endif %}</dd></div>
-        <div>
-          <dt>SQL Server backup</dt>
-          <dd>
-            {% if data.sql_backup_available %}
-              <form method="post" action="{% url 'tracker:settings_sql_backup' %}" class="s-sql-backup" data-sql-backup>
-                {% csrf_token %}
-                <button type="submit" class="btn btn--small">Create SQL Server backup (.bak)</button>
-                <span class="s-sql-backup__status" role="status" hidden>Creating a compressed SQL Server backup...</span>
-              </form>
-              <p class="field__hint">Saved on the server PC in <code>{{ data.sql_backup_folder }}</code> as <code>Recruitment-Tracker-V1-0-DDMMYYYY-HHMMSS.bak</code>. The folder must be writable by the SQL Server service account. Newest {{ data.sql_backup_keep }} portal backups are kept; older ones are removed after a new backup succeeds.</p>
-            {% else %}
-              <span class="s-small">Not available: the portal is not using SQL Server.</span>
-            {% endif %}
-          </dd>
-        </div>
       </dl>
       <dl class="s-facts">
         {% for label, value in system.limits %}<div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>{% endfor %}

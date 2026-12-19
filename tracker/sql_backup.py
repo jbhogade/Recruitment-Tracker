@@ -1,11 +1,11 @@
 # ==========================================================================
 # File : tracker/sql_backup.py
 # What : Creates one compressed SQL Server database backup (.bak) when an Admin
-#        clicks the button on the Settings page.
+#        clicks the button in the SQL Database Backup panel on Settings.
 #        SQL Server writes the file itself into
-#            <project root>/RT-v1-SQL-DB-BACKUP/
+#            <project root>/SQL-DB-Backup/
 #        with the name
-#            Recruitment-Tracker-V1-0-<DDMMYYYY>-<HHMMSS>.bak
+#            Recruitment-Tracker-v1-0-<ddmmyyyy>-<hhmmss>.bak
 #        Only works when the database is really SQL Server (not the JSON fallback).
 # ==========================================================================
 
@@ -18,10 +18,10 @@ from django.conf import settings
 from django.db import connections
 from django.db.utils import DatabaseError
 
-BACKUP_FOLDER_NAME = "RT-v1-SQL-DB-BACKUP"
-BACKUP_FILE_PREFIX = "Recruitment-Tracker-V1-0"
+BACKUP_FOLDER_NAME = "SQL-DB-Backup"
+BACKUP_FILE_PREFIX = "Recruitment-Tracker-v1-0"
 DEFAULT_KEEP = 14
-_NAME_RE = re.compile(r"^Recruitment-Tracker-V1-0-(\d{8}-\d{6})\.bak$")
+_NAME_RE = re.compile(r"^Recruitment-Tracker-v1-0-(\d{8}-\d{6})\.bak$")
 
 
 class BackupError(Exception):
@@ -36,7 +36,7 @@ def backup_folder():
 
 
 def backup_file_name(now=None):
-    """Recruitment-Tracker-V1-0-<DDMMYYYY>-<HHMMSS>.bak"""
+    """Recruitment-Tracker-v1-0-<ddmmyyyy>-<hhmmss>.bak"""
     stamp = now or datetime.now()
     return f"{BACKUP_FILE_PREFIX}-{stamp:%d%m%Y}-{stamp:%H%M%S}.bak"
 

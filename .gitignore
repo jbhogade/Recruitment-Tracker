@@ -12,6 +12,7 @@ Backups/
 
 # ---- Backup zips, downloads and SQL Server .bak files (personal data!) ----
 *.zip
+SQL-DB-Backup/
 RT-v1-SQL-DB-BACKUP/
 
 # ---- Python / virtual environment ----

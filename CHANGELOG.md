@@ -15,6 +15,7 @@ python tools/changelog_add.py Added "Candidates page created"
 |---|---|
 
 <!-- NEW ENTRIES GO BELOW THIS LINE (newest first) -->
+- **2026-12-19 07:19** | **Changed** | Settings: SQL Server backup moved from the System list into its own 'SQL Database Backup' panel under 'Saved data and backup'; backup folder renamed to SQL-DB-Backup/ (created if missing) and file name is Recruitment-Tracker-v1-0-<ddmmyyyy>-<hhmmss>.bak.
 - **2026-12-19 06:09** | **Fixed** | Deleted candidate: Activity and Admin Report show the Sr. No. as plain text instead of a dead details link (data_store.candidate_sr_nos, existing_sr_nos).
 - **2026-12-19 05:36** | **Added** | Admin Report / Log Report: permanent PortalLog table records sign-ins, refusals, Profile saves, Admin recovery and every Activity change with IP address; Admin-only read-only /admin-report/ page with filters and CSV / XLSX / XLS download; model refuses change and delete
 - **2026-12-18 12:04** | **Changed** | PR #5 merged (Office field, indexes/snapshot v2, .bak retention, bulk actions, report comparison, optional virus scan hook); main syncs the hardening branch
