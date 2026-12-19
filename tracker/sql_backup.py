@@ -11,6 +11,7 @@
 
 #-------------- Start Code for Imports and names -----------------
 import re
+import shutil
 from datetime import datetime
 from pathlib import Path
 
@@ -26,6 +27,101 @@ _NAME_RE = re.compile(r"^Recruitment-Tracker-v1-0-(\d{8}-\d{6})\.bak$")
 
 class BackupError(Exception):
     """A readable problem for the Settings page (never a technical crash)."""
+#-------------- End of the code ------------------------------
+
+
+#-------------- Start Code for Where SQL Server really writes -----------------
+def _sql_query_one(sql):
+    """Run a small SELECT through pyodbc. Returns (worked, first row or None).
+    Uses the same connection as the portal; a problem returns (False, None) so the
+    caller can fall back to the configured server name (a probe never blocks a backup)."""
+    try:
+        with connections["default"].cursor() as cursor:
+            cursor.execute(sql)
+            row = cursor.fetchone()
+        return True, row
+    except Exception:                                    # probe only: never stop the backup
+        return False, None
+
+
+def _backup_done_on_server(sql):
+    """Ask SQL Server whether the backup file was really written (msdb.dbo.backupset).
+    Returns True / False, or None when the answer is not available (no permission,
+    old SQL Server, test database). Works for a local and for a remote SQL Server."""
+    name = Path(sql.split("TO DISK = N'", 1)[1].split("'", 1)[0]).name if "TO DISK = N'" in sql else ""
+    if not name:
+        return None
+    safe = name.replace("'", "''")
+    worked, row = _sql_query_one(
+        "SELECT TOP (1) type FROM msdb.dbo.backupset "
+        f"WHERE database_name = DB_NAME() AND physical_device_name LIKE N'%{safe}' "
+        "AND backup_finish_date >= DATEADD(minute, -2, GETDATE()) "
+        "ORDER BY backup_finish_date DESC")
+    if not worked:
+        return None                                    # no access to the backup history
+    if not row or row[0] is None:
+        return False                                   # the table answered, but no fresh row
+    # type 'D' = full database backup (what BACKUP DATABASE writes). Any other type
+    # (for example a log backup that contains the same name) is not what we asked for.
+    return str(row[0]).strip().upper() == "D"
+
+
+def _service_account():
+    """The Windows account the SQL Server service runs as (may be empty: needs
+    VIEW SERVER STATE, which a normal login may not have)."""
+    worked, row = _sql_query_one(
+        "SELECT TOP (1) service_account FROM sys.dm_server_services "
+        "WHERE servicename LIKE N'SQL Server (%'")
+    if worked and row and row[0]:
+        return str(row[0]).strip()
+    return ""
+
+
+def _write_access_hint():
+    """Who to give write access to the backup folder (the SQL Server service account
+    and the SQL login the portal uses)."""
+    account = _service_account()
+    worked, row = _sql_query_one("SELECT SUSER_SNAME()")
+    login = str(row[0]).strip() if worked and row and row[0] else ""
+    if account and login:
+        return (f" SQL Server runs as '{account}' and the portal signs in as '{login}'; "
+                "give that Windows account write access to the folder.")
+    if account:
+        return f" SQL Server runs as '{account}'; give that Windows account write access to the folder."
+    if login:
+        return (f" The portal signs in to SQL Server as '{login}'. SQL Server writes the file as "
+                "its own service account (usually 'NT SERVICE\\MSSQLSERVER', or "
+                "'NT SERVICE\\MSSQL$SQLEXPRESS' for Express); give that account write access to the folder.")
+    return ""
+
+
+def _default_backup_dir():
+    """The SQL Server instance's own default backup folder (writable by the service
+    account), used as a fallback when the project folder cannot be written by it."""
+    worked, row = _sql_query_one("SELECT CAST(SERVERPROPERTY('InstanceDefaultBackupPath') AS NVARCHAR(4000))")
+    if not worked or not row or not row[0]:
+        return None
+    text = str(row[0]).strip()
+    return Path(text) if text else None
+
+
+def _file_ok(path):
+    """The backup file exists and is not empty."""
+    try:
+        return path.is_file() and path.stat().st_size > 0
+    except OSError:
+        return False
+
+
+def _is_write_problem(problem):
+    """SQL Server refused to write the file (folder permission, path missing, OneDrive...)."""
+    text = str(problem).lower()
+    return any(word in text for word in (
+        "operating system error", "access is denied", "cannot open backup device",
+        "the system cannot find the path", "the system cannot find the file",
+        "error 5", "error 3", "backup device", "mydir", "os error"))
+
+
 #-------------- End of the code ------------------------------
 
 
@@ -112,19 +208,92 @@ def backup_sql(database_name, target_path, compress=True):
 
 
 #-------------- Start Code for Running the backup -----------------
+def _server_path_hint():
+    """Extra text for the 'no file appeared' notice: on a remote SQL Server the
+    folder path must exist on the SQL Server PC, not on this PC. Nothing extra is
+    needed for a local server (the write-access hint already names the account)."""
+    server = str(getattr(settings, "DB_SERVER", "") or "").strip()
+    if not server or server.lower() in ("localhost", ".", "(local)", "127.0.0.1", "::1"):
+        return ""
+    return (f"The SQL Server is '{server}': SQL Server writes on its own PC, so create the same "
+            "folder there (or use a network share both PCs can reach) and give the SQL Server "
+            "service account write access to it.")
+
+
 def is_available():
     """True only when the portal really uses SQL Server (not SQLite or the JSON fallback)."""
     return getattr(settings, "DB_ENGINE_NAME", "") == "sqlserver"
 
 
 def _run(sql):
-    """Send the BACKUP command through the database connection."""
+    """Send the BACKUP command through the database connection.
+
+    SQL Server answers BACKUP DATABASE with a stream of progress messages
+    (percent complete) and a final result set. With pyodbc every result set
+    has to be stepped through with nextset(): an error from SQL Server can
+    appear only on a later result set, and stopping early used to hide the
+    real error (the portal then wrongly said "reported success").
+    """
     with connections["default"].cursor() as cursor:
         cursor.execute(sql)
+        steps = 0
+        while True:
+            if cursor.description is not None:           # a real result set: read it
+                cursor.fetchall()
+            steps += 1
+            if steps > 10000 or not hasattr(cursor, "nextset"):
+                break
+            if not cursor.nextset():                     # errors raised here are real (not caught)
+                break
+
+
+def _run_backup_command(database, target, compress=True):
+    """Run BACKUP DATABASE to `target`. If the SQL Server edition refuses COMPRESSION,
+    retry once without it. Returns True when the saved file is compressed."""
+    try:
+        _run(backup_sql(database, target, compress=compress))
+        return compress
+    except DatabaseError as problem:
+        if compress and "compress" in str(problem).lower():
+            _run(backup_sql(database, target, compress=False))
+            return False
+        raise
+
+
+def _backup_error(detail=""):
+    """A readable error for a failed backup, with the account / server hints."""
+    text = ("SQL Server could not create the backup. Check that the SQL Server service "
+            "account can write to the backup folder (a remote SQL Server needs the folder on its own PC).")
+    if detail:
+        text += f" Technical detail: {detail}"
+    return BackupError(text + _write_access_hint() + _server_path_hint())
+
+
+def _fallback_via_default_dir(database, filename, target, folder, direct_problem):
+    """SQL Server could not write into the project folder (for example a OneDrive
+    folder under the Windows user profile). Write into the instance's own default
+    backup folder through SQL Server, then move the finished .bak into the project.
+    Returns the compression flag of the fallback command; raises BackupError."""
+    default_dir = _default_backup_dir()
+    if default_dir is None:
+        raise _backup_error(direct_problem) from direct_problem
+    interim = default_dir / filename
+    try:
+        compressed = _run_backup_command(database, interim, True)
+    except DatabaseError as second:
+        detail = f"{direct_problem}; fallback to {interim} also failed: {second}"
+        raise _backup_error(detail) from second
+    if _file_ok(interim):
         try:
-            cursor.fetchall()                            # consume the progress / result rows
-        except DatabaseError:
-            pass
+            shutil.move(str(interim), str(target))
+        except OSError as move_problem:
+            raise BackupError(
+                f"SQL Server wrote the backup to {interim}, but the portal could not move it "
+                f"to {folder}: {move_problem}. Copy the .bak there yourself."
+            ) from move_problem
+    else:
+        raise _backup_error(direct_problem) from direct_problem
+    return compressed
 
 
 def run_backup(now=None):
@@ -138,28 +307,48 @@ def run_backup(now=None):
     except OSError as problem:
         raise BackupError(f"The backup folder could not be created: {folder} ({problem})") from problem
 
-    target = folder / backup_file_name(now)
+    filename = backup_file_name(now)
+    target = folder / filename
     database = getattr(settings, "DB_NAME", "")
     compressed = True
+    direct_problem = None
     try:
-        try:
-            _run(backup_sql(database, target, compress=True))
-        except DatabaseError as problem:
-            if "compress" not in str(problem).lower():
-                raise
-            compressed = False
-            _run(backup_sql(database, target, compress=False))
+        compressed = _run_backup_command(database, target, True)
     except DatabaseError as problem:
-        raise BackupError(
-            "SQL Server could not create the backup. Check that the SQL Server service account "
-            f"can write to {folder} (a remote SQL Server needs a local path on that server). "
-            f"Technical detail: {problem}"
-        ) from problem
+        direct_problem = problem
+        if not _is_write_problem(problem):
+            raise _backup_error(problem) from problem
 
-    if not target.exists() or target.stat().st_size == 0:
+    if not _file_ok(target) and direct_problem is not None:
+        # The SQL Server service account could not write to the project folder (OneDrive
+        # or another restricted folder). Try the instance's own default backup folder.
+        compressed = _fallback_via_default_dir(
+            database, filename, target, folder, direct_problem)
+
+    if not _file_ok(target):
+        if direct_problem is not None:
+            raise _backup_error(direct_problem) from direct_problem
+        landed = _backup_done_on_server(backup_sql(database, target, compress=compressed))
+        if landed:
+            # SQL Server itself confirms it wrote the .bak, but not on this PC (a remote
+            # SQL Server writes on its own PC; OneDrive / mapped drives resolve differently
+            # for the SQL Server service account).
+            raise BackupError(
+                f"SQL Server wrote the backup, but not on this PC in {folder}. The .bak is on "
+                "the SQL Server PC at the same path. Use a folder both PCs can reach (a shared "
+                "network folder) or copy the file from the SQL Server PC." + _server_path_hint()
+            )
+        if landed is None:
+            raise BackupError(
+                f"SQL Server reported success but no file appeared in {folder}, and the server "
+                "could not confirm the backup (no access to its backup history). Check that the "
+                "SQL Server service account can write to that folder. "
+                + _write_access_hint() + _server_path_hint()
+            )
         raise BackupError(
-            f"SQL Server reported success but no file appeared in {folder}. "
-            "Check that the SQL Server service account can write to that folder."
+            f"SQL Server reported success but no backup file was written to {folder}. "
+            "Check that the SQL Server service account can write to that folder. "
+            + _write_access_hint() + _server_path_hint()
         )
     removed = prune_old(folder)
     return {"path": str(target), "size": target.stat().st_size, "compressed": compressed,

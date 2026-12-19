@@ -97,7 +97,7 @@
         <button type="submit" class="btn btn--primary">Create SQL Server backup (.bak)</button>
         <span class="s-sql-backup__status" role="status" hidden>Creating a compressed SQL Server backup...</span>
       </form>
-      <p class="field__hint">SQL Server writes a compressed backup to <code>{{ data.sql_backup_folder }}</code> (folder created if missing) as <code>Recruitment-Tracker-v1-0-DDMMYYYY-HHMMSS.bak</code>. The SQL Server service account must be able to write to that folder; on a remote SQL Server the path must exist on that server. Newest {{ data.sql_backup_keep }} portal backups are kept; older ones are removed after a new backup succeeds.</p>
+      <p class="field__hint">SQL Server writes a compressed backup to <code>{{ data.sql_backup_folder }}</code> (folder created if missing) as <code>Recruitment-Tracker-v1-0-DDMMYYYY-HHMMSS.bak</code>. The SQL Server service account (usually <code>NT SERVICE\MSSQLSERVER</code>, or <code>NT SERVICE\MSSQL$SQLEXPRESS</code> for Express) must be able to write to that folder; on a remote SQL Server the path must exist on that server. Newest {{ data.sql_backup_keep }} portal backups are kept; older ones are removed after a new backup succeeds.</p>
     {% else %}
       <p class="field__hint s-note">Not available: the portal is not using SQL Server.</p>
     {% endif %}
