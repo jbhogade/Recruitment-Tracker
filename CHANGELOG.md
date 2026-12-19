@@ -15,6 +15,7 @@ python tools/changelog_add.py Added "Candidates page created"
 |---|---|
 
 <!-- NEW ENTRIES GO BELOW THIS LINE (newest first) -->
+- **2026-12-19 08:54** | **Fixed** | SQL Server backup: drain all pyodbc result sets so real SQL errors are not hidden; confirm with msdb.dbo.backupset when no file appears (says whether the file is on the SQL Server PC or was not written); name the SQL Server service account / login in the error; if the project folder refuses the write (for example under OneDrive), back up into the instance default backup folder and move the .bak into SQL-DB-Backup
 - **2026-12-19 07:19** | **Changed** | Settings: SQL Server backup moved from the System list into its own 'SQL Database Backup' panel under 'Saved data and backup'; backup folder renamed to SQL-DB-Backup/ (created if missing) and file name is Recruitment-Tracker-v1-0-<ddmmyyyy>-<hhmmss>.bak.
 - **2026-12-19 06:09** | **Fixed** | Deleted candidate: Activity and Admin Report show the Sr. No. as plain text instead of a dead details link (data_store.candidate_sr_nos, existing_sr_nos).
 - **2026-12-19 05:36** | **Added** | Admin Report / Log Report: permanent PortalLog table records sign-ins, refusals, Profile saves, Admin recovery and every Activity change with IP address; Admin-only read-only /admin-report/ page with filters and CSV / XLSX / XLS download; model refuses change and delete

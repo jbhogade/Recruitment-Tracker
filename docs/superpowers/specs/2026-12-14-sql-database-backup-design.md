@@ -47,6 +47,17 @@ WITH COMPRESSION, CHECKSUM, STATS = 10;
   `<project root>/SQL-DB-Backup/`. On a remote SQL Server the path must be a
   local path on that server.
 - After the command the portal checks that the file exists and is not empty.
+- Every pyodbc result set is stepped through (`nextset()`), so a real SQL Server error
+  is never hidden behind a reported success.
+- If SQL Server refuses to write into the project folder (for example the project is
+  under OneDrive, where the SQL Server service account has no permission), the portal
+  retries the backup into the SQL Server instance's default backup folder
+  (`SERVERPROPERTY('InstanceDefaultBackupPath')`) with the same file name and moves
+  the finished `.bak` into `SQL-DB-Backup/`.
+- When no file appears, the portal asks `msdb.dbo.backupset` whether SQL Server wrote
+  the backup: the notice says the file is on the SQL Server PC (not on this PC), or
+  that no backup file was written. It names the SQL Server service account
+  (`sys.dm_server_services`) and SQL login (`SUSER_SNAME()`) to give write access to.
 - Failures return to Settings with a one-time problem notice naming the folder and
   the likely cause (service account permission; remote server path). No partial file
   is treated as success.

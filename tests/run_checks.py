@@ -626,6 +626,171 @@ def check_settings():
     ok(sql_backup.backup_sql("a]b", "'c'") == "BACKUP DATABASE [a]]b] TO DISK = N'''c''' WITH COMPRESSION, CHECKSUM, STATS = 10;", "SQL backup command quotes names and paths safely")
     ok(sql_backup.backup_folder().name == "SQL-DB-Backup" and sql_backup.backup_folder().parent == Path(PROJECT), "SQL backup folder sits at the project root")
 
+    # --- Wrong place / no file: ask SQL Server, then explain clearly ---
+    from unittest.mock import patch as _patch
+    calls = []
+    class _FakeCursor:
+        description = None
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def execute(self, sql): calls.append(sql)
+        def fetchall(self): return []
+        def nextset(self): return False
+    class _FakeConn:
+        def cursor(self): return _FakeCursor()
+    class _FakeConnections(dict):
+        def __getitem__(self, name): return _FakeConn()
+    ok_diary = _FakeCursor()
+    ok_diary.execute = lambda sql: calls.append(sql)
+    ok_diary.fetchone = lambda: ("D",)
+    class _DoneCursor(_FakeCursor):
+        def execute(self, sql):
+            calls.append(sql)
+            self._sql = sql
+        def fetchone(self):
+            if "backupset" in self._sql: return ("D",)
+            return ("NT SERVICE\MSSQLSERVER",)
+    class _DoneConn:
+        def cursor(self): return _DoneCursor()
+    class _DoneConnections(dict):
+        def __getitem__(self, name): return _DoneConn()
+    with override_settings(DB_ENGINE_NAME="sqlserver", DB_NAME="RecruitmentTracker-v1-0"), \
+         _patch("tracker.sql_backup.connections", _DoneConnections()), \
+         _patch("tracker.sql_backup.backup_folder", return_value=TEMP / "SQL-DB-Backup"), \
+         _patch("tracker.sql_backup._run", return_value=None):
+        try:
+            sql_backup.run_backup(datetime(2026, 12, 14, 9, 5, 7))
+            wrong_place = ""
+        except sql_backup.BackupError as problem:
+            wrong_place = str(problem)
+    ok("wrote the backup, but not on this PC" in wrong_place and "SQL Server PC" in wrong_place
+       and any("msdb.dbo.backupset" in c for c in calls),
+       "when the file is missing but SQL Server confirms the backup, the notice says it is on the SQL Server PC")
+    no_confirm_calls = []
+    class _DeniedCursor(_FakeCursor):
+        def execute(self, sql):
+            no_confirm_calls.append(sql)
+            self._sql = sql
+        def fetchone(self):
+            if "backupset" in self._sql:
+                raise RuntimeError("no permission on msdb")
+            return ("NT SERVICE\\MSSQLSERVER",)
+    class _DeniedConn:
+        def cursor(self): return _DeniedCursor()
+    class _DeniedConnections(dict):
+        def __getitem__(self, name): return _DeniedConn()
+    with override_settings(DB_ENGINE_NAME="sqlserver", DB_NAME="RecruitmentTracker-v1-0"), \
+         _patch("tracker.sql_backup.connections", _DeniedConnections()), \
+         _patch("tracker.sql_backup.backup_folder", return_value=TEMP / "SQL-DB-Backup"), \
+         _patch("tracker.sql_backup._run", return_value=None):
+        try:
+            sql_backup.run_backup(datetime(2026, 12, 14, 9, 5, 7))
+            unknown = ""
+        except sql_backup.BackupError as problem:
+            unknown = str(problem)
+    ok("server could not confirm the backup" in unknown and "SUSER_SNAME" in " ".join(no_confirm_calls)
+       and "NT SERVICE\\MSSQLSERVER" in unknown,
+       "when SQL Server cannot confirm the backup the notice asks about folder write access and names the SQL login")
+    class _EmptyBackupsCursor(_FakeCursor):
+        def execute(self, sql):
+            self._sql = sql
+        def fetchone(self):
+            return None
+    class _EmptyBackupsConn:
+        def cursor(self): return _EmptyBackupsCursor()
+    class _EmptyBackupsConnections(dict):
+        def __getitem__(self, name): return _EmptyBackupsConn()
+    with override_settings(DB_ENGINE_NAME="sqlserver", DB_NAME="RecruitmentTracker-v1-0"), \
+         _patch("tracker.sql_backup.connections", _EmptyBackupsConnections()), \
+         _patch("tracker.sql_backup.backup_folder", return_value=TEMP / "SQL-DB-Backup"), \
+         _patch("tracker.sql_backup._run", return_value=None):
+        try:
+            sql_backup.run_backup(datetime(2026, 12, 14, 9, 5, 7))
+            not_written = ""
+        except sql_backup.BackupError as problem:
+            not_written = str(problem)
+    ok("no backup file was written" in not_written and "service account can write" in not_written,
+       "when SQL Server has no fresh backup row the notice reports the file was not written")
+    with override_settings(DB_ENGINE_NAME="sqlserver", DB_SERVER=r"PC2\SQLEXPRESS"), \
+         _patch("tracker.sql_backup.connections", _EmptyBackupsConnections()), \
+         _patch("tracker.sql_backup.backup_folder", return_value=TEMP / "SQL-DB-Backup"), \
+         _patch("tracker.sql_backup._run", return_value=None):
+        try:
+            sql_backup.run_backup(datetime(2026, 12, 14, 9, 5, 7))
+            remote = ""
+        except sql_backup.BackupError as problem:
+            remote = str(problem)
+    ok(r"PC2\SQLEXPRESS" in remote and "create the same folder there" in remote,
+       "for a remote SQL Server the notice says to create the folder on the SQL Server PC")
+
+    # --- Fallbacks: instance default backup folder when the project folder refuses ---
+    import tempfile as _tempfile
+    _fb_tmp = Path(_tempfile.mkdtemp(prefix="rt_bak_fallback_"))
+    _fb_server = _fb_tmp / "ServerDefault"
+    _fb_server.mkdir()
+    _fb_project = _fb_tmp / "Project" / "SQL-DB-Backup"
+    _fb_project.mkdir(parents=True)
+    _fb_cmds = []
+    def _fake_run(sql):
+        _fb_cmds.append(sql)
+        if f"TO DISK = N'{_fb_project / sql_backup.backup_file_name(datetime(2026, 12, 14, 9, 5, 7))}'" in sql:
+            from django.db.utils import OperationalError
+            raise OperationalError("Operating system error 5(Access is denied.) on backup device")
+        (_fb_server / sql_backup.backup_file_name(datetime(2026, 12, 14, 9, 5, 7))).write_bytes(b"BAK-BYTES")
+    class _DefaultDirCursor(_FakeCursor):
+        def execute(self, sql):
+            self._sql = sql
+        def fetchone(self):
+            if "InstanceDefaultBackupPath" in self._sql:
+                return (str(_fb_server),)
+            if "dm_server_services" in self._sql:
+                return ("NT SERVICE\\MSSQLSERVER",)
+            return ("sa",)
+    class _DefaultDirConn:
+        def cursor(self): return _DefaultDirCursor()
+    class _DefaultDirConnections(dict):
+        def __getitem__(self, name): return _DefaultDirConn()
+    with override_settings(DB_ENGINE_NAME="sqlserver", DB_NAME="RecruitmentTracker-v1-0"), \
+         _patch("tracker.sql_backup.connections", _DefaultDirConnections()), \
+         _patch("tracker.sql_backup.backup_folder", return_value=_fb_project), \
+         _patch("tracker.sql_backup._run", side_effect=_fake_run):
+        try:
+            _fb_result = sql_backup.run_backup(datetime(2026, 12, 14, 9, 5, 7))
+        except sql_backup.BackupError as problem:
+            _fb_result = {"error": str(problem)}
+    ok("error" not in _fb_result and Path(_fb_result["path"]) == _fb_project / "Recruitment-Tracker-v1-0-14122026-090507.bak"
+       and _fb_result["size"] == 9 and not (_fb_server / "Recruitment-Tracker-v1-0-14122026-090507.bak").exists()
+       and any(str(_fb_server) in c for c in _fb_cmds),
+       "when the project folder refuses the write, the backup is made in the SQL Server default backup folder and moved into SQL-DB-Backup")
+    _fb_cmds.clear()
+    _fb_empty_server = _fb_tmp / "EmptyDefault"
+    _fb_empty_server.mkdir()
+    class _EmptyDirCursor(_DefaultDirCursor):
+        def fetchone(self):
+            if "InstanceDefaultBackupPath" in self._sql:
+                return (str(_fb_empty_server),)
+            return super().fetchone()
+    class _EmptyDirConn:
+        def cursor(self): return _EmptyDirCursor()
+    class _EmptyDirConnections(dict):
+        def __getitem__(self, name): return _EmptyDirConn()
+    def _fake_run_missing(sql):
+        _fb_cmds.append(sql)
+        if f"TO DISK = N'{_fb_project / sql_backup.backup_file_name(datetime(2026, 12, 14, 9, 5, 8))}'" in sql:
+            from django.db.utils import OperationalError
+            raise OperationalError("Operating system error 5(Access is denied.)")
+    with override_settings(DB_ENGINE_NAME="sqlserver", DB_NAME="RecruitmentTracker-v1-0"), \
+         _patch("tracker.sql_backup.connections", _EmptyDirConnections()), \
+         _patch("tracker.sql_backup.backup_folder", return_value=_fb_project), \
+         _patch("tracker.sql_backup._run", side_effect=_fake_run_missing):
+        try:
+            sql_backup.run_backup(datetime(2026, 12, 14, 9, 5, 8))
+            _fb_missing = ""
+        except sql_backup.BackupError as problem:
+            _fb_missing = str(problem)
+    ok("SQL Server could not create the backup" in _fb_missing and "NT SERVICE\\MSSQLSERVER" in _fb_missing,
+       "a refused fallback write names the SQL Server service account in the error")
+
     # --- .bak retention (keep newest N portal backups, never other files) ---
     import tempfile as _tempfile
     tmp = Path(_tempfile.mkdtemp(prefix="rt_bak_keep_"))
