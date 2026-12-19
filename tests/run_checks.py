@@ -616,12 +616,15 @@ def check_settings():
     fresh()
     html = page("/settings/")
     ok(get("/settings/").status_code == 200 and "Download full backup" in html and "Portal version" in html, "Settings page opens with data overview, backup and system facts")
-    ok("SQL Server backup" in html and "Not available: the portal is not using SQL Server." in html, "the SQL backup option is shown as not available in JSON mode")
-    ok(sql_backup.backup_file_name(datetime(2026, 12, 14, 9, 5, 7)) == "Recruitment-Tracker-V1-0-14122026-090507.bak", "SQL backup name uses Recruitment-Tracker-V1-0-DDMMYYYY-HHMMSS.bak")
-    sql = sql_backup.backup_sql("RecruitmentTracker-v1-0", r"D:\X\RT-v1-SQL-DB-BACKUP\a.bak")
+    ok("SQL Database Backup" in html and "Not available: the portal is not using SQL Server." in html
+       and "data-sql-backup" not in html, "the SQL Database Backup container is shown as not available in JSON mode")
+    ok(html.index("Saved data and backup") < html.index("SQL Database Backup") < html.index('id="system-title"'),
+       "the SQL Database Backup container sits under Saved data and backup, before System")
+    ok(sql_backup.backup_file_name(datetime(2026, 12, 14, 9, 5, 7)) == "Recruitment-Tracker-v1-0-14122026-090507.bak", "SQL backup name uses Recruitment-Tracker-v1-0-DDMMYYYY-HHMMSS.bak")
+    sql = sql_backup.backup_sql("RecruitmentTracker-v1-0", r"D:\X\SQL-DB-Backup\a.bak")
     ok("BACKUP DATABASE [RecruitmentTracker-v1-0]" in sql and "WITH COMPRESSION, CHECKSUM" in sql and "INIT" not in sql, "SQL backup command is compressed and never overwrites")
     ok(sql_backup.backup_sql("a]b", "'c'") == "BACKUP DATABASE [a]]b] TO DISK = N'''c''' WITH COMPRESSION, CHECKSUM, STATS = 10;", "SQL backup command quotes names and paths safely")
-    ok(sql_backup.backup_folder().name == "RT-v1-SQL-DB-BACKUP" and sql_backup.backup_folder().parent == Path(PROJECT), "SQL backup folder sits at the project root")
+    ok(sql_backup.backup_folder().name == "SQL-DB-Backup" and sql_backup.backup_folder().parent == Path(PROJECT), "SQL backup folder sits at the project root")
 
     # --- .bak retention (keep newest N portal backups, never other files) ---
     import tempfile as _tempfile

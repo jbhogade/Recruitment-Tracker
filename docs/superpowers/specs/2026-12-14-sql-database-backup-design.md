@@ -1,6 +1,6 @@
 # SQL Server Database Backup on Settings
 
-Date: 2026-12-14
+Date: 2026-12-14 (panel moved and renamed 2026-12-19)
 Status: approved in conversation
 
 ## Goal
@@ -11,15 +11,15 @@ clear name. Keep the existing "Download full backup (zip)" exactly as it is.
 
 ## Decisions already made
 
-- The option lives in the **System** panel of Settings, as a new fact row
-  "SQL Server backup" with a button.
+- The option lives in its own **SQL Database Backup** container directly under the
+  "Saved data and backup" panel of Settings (2026-12-19; earlier a fact row in System).
 - Clicking shows an info message ("Creating a compressed SQL Server backup...") and
   then posts the form.
 - The `.bak` is created by SQL Server itself, not by the portal writing a file.
 - The zip button stays separate. The SQL backup creates **only** the `.bak`; it does
   not create or download a zip.
-- Folder: `<project root>/RT-v1-SQL-DB-BACKUP/`.
-- File name: `Recruitment-Tracker-V1-0-<DDMMYYYY>-<HHMMSS>.bak`.
+- Folder: `<project root>/SQL-DB-Backup/` (created if missing).
+- File name: `Recruitment-Tracker-v1-0-<ddmmyyyy>-<hhmmss>.bak`.
 - The feature is Admin only. The Settings page is already Admin only, and the new
   endpoint is POST + CSRF + `@require_roles("Admin")`.
 - SQL Server must be the database. In the JSON fallback (`RT_DB_ENGINE=none`) the
@@ -29,7 +29,7 @@ clear name. Keep the existing "Download full backup (zip)" exactly as it is.
 
 ```
 BACKUP DATABASE [RecruitmentTracker-v1-0]
-TO DISK = N'<project root>/RT-v1-SQL-DB-BACKUP/Recruitment-Tracker-V1-0-<DDMMYYYY>-<HHMMSS>.bak'
+TO DISK = N'<project root>/SQL-DB-Backup/Recruitment-Tracker-v1-0-<ddmmyyyy>-<hhmmss>.bak'
 WITH COMPRESSION, CHECKSUM, STATS = 10;
 ```
 
@@ -44,7 +44,7 @@ WITH COMPRESSION, CHECKSUM, STATS = 10;
 ## Permissions and errors
 
 - SQL Server writes the file, so the SQL Server service account needs write access to
-  `<project root>/RT-v1-SQL-DB-BACKUP/`. On a remote SQL Server the path must be a
+  `<project root>/SQL-DB-Backup/`. On a remote SQL Server the path must be a
   local path on that server.
 - After the command the portal checks that the file exists and is not empty.
 - Failures return to Settings with a one-time problem notice naming the folder and
@@ -54,10 +54,10 @@ WITH COMPRESSION, CHECKSUM, STATS = 10;
 
 ## Settings page
 
-- System panel, new fact row:
+- Own panel **SQL Database Backup**, under "Saved data and backup":
   - SQL Server mode: **Create SQL Server backup (.bak)** button, plus a hint with the
     folder and file name pattern.
-  - JSON fallback: "Not available: the portal is using the JSON fallback."
+  - JSON fallback: "Not available: the portal is not using SQL Server."
 - Small JavaScript shows "Creating a compressed SQL Server backup..." after the
   button is pressed. Without JavaScript the form still posts.
 
@@ -70,7 +70,7 @@ WITH COMPRESSION, CHECKSUM, STATS = 10;
 - `templates/tracker/settings.html` — System row and hint
 - `static/js/settings.js` — info message on submit
 - `static/css/settings.css` — small style for the row if needed
-- `.gitignore` — `RT-v1-SQL-DB-BACKUP/`
+- `.gitignore` — `SQL-DB-Backup/`
 - `tests/run_checks.py`, `tests/db_checks.py` — filename, SQL text, Admin rule,
   JSON-mode hidden state, success and failure notices
 - `README.md`, `CLAUDE.md`, `CHANGELOG.md`
