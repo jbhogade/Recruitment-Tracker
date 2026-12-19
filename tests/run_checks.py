@@ -868,6 +868,21 @@ def check_security():
 #-------------- End of the code ------------------------------
 
 
+#-------------- Start Code for Section: Admin Report / Log Report (offline fallback) -----------------
+def check_log_report():
+    """With login off / no database the report is hidden behind the normal redirect and writes nothing."""
+    fresh()
+    ok("Admin Report" not in page("/"), "offline fallback: no Admin Report link in the menu")
+    ok(get("/admin-report/").status_code == 302 and get("/admin-report/download/?format=csv").status_code == 302,
+       "offline fallback: the Admin Report addresses redirect (nothing is recorded without a database)")
+    from tracker import log_report
+    ok(not log_report.enabled() and log_report.search({"q": "x"})["total"] == 0
+       and log_report.export_rows({})[1] == [], "offline fallback: no log rows are read or written")
+    ok(log_report.label("login") == "Signed in" and log_report.category_label("security") == "Refused actions",
+       "the report labels are available to templates")
+#-------------- End of the code ------------------------------
+
+
 #-------------- Start Code for Section: SQL database and login / roles -----------------
 def run_database_script(mode, auth):
     """Run tests/db_checks.py in a separate process with a temporary SQLite database."""
@@ -896,7 +911,7 @@ def check_auth():
 SECTIONS = [("pages", check_pages), ("candidates", check_candidates), ("list", check_list), ("files", check_files),
             ("unicode", check_unicode), ("documents", check_documents), ("masters", check_masters),
             ("interviews", check_interviews), ("reports", check_reports), ("settings", check_settings), ("dashboard", check_dashboard), ("tools", check_tools),
-            ("security", check_security), ("safety", check_safety), ("conventions", check_conventions),
+            ("security", check_security), ("safety", check_safety), ("logreport", check_log_report), ("conventions", check_conventions),
             ("database", check_database), ("auth", check_auth)]
 
 

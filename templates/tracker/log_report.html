@@ -1,0 +1,137 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/candidates.css' %}">
+<link rel="stylesheet" href="{% static 'css/log_report.css' %}">
+{% endblock %}
+
+{% block content %}
+<!-- ------------- Start Code for Admin Report heading and download ----------------- -->
+<!-- Read only: there is no button or web address to change or clear these rows.
+     Download uses the same filters as the list (CSV, Excel .xlsx, Excel 97-2003 .xls). -->
+<section class="panel panel--flush log-head" aria-labelledby="log-title">
+  <div class="list-head">
+    <div>
+      <h2 id="log-title" class="panel__title">Admin Report / Log Report</h2>
+      <p class="muted">{{ data.total }} recorded activit{{ data.total|pluralize:"y,ies" }}{% if data.has_filters %} matching the filters{% endif %}. Records are kept permanently and cannot be cleared.</p>
+    </div>
+    <div class="toolbar">
+      <details class="menu">
+        <summary class="btn">Download report</summary>
+        <div class="menu__list" role="menu" aria-label="Download file type">
+          {% for link in export_links %}<a role="menuitem" href="{{ link.url }}">{{ link.label }}</a>{% endfor %}
+          <p class="menu__note">{% if data.has_filters %}Downloads the {{ data.total }} matching rows{% else %}Downloads all {{ data.total }} rows{% endif %}</p>
+        </div>
+      </details>
+    </div>
+  </div>
+</section>
+<!-- ------------- End of the code ------------------------------ -->
+
+
+<!-- ------------- Start Code for Search and filters ----------------- -->
+<section class="panel filters log-filters" aria-label="Search the report">
+  <form method="get" action="{% url 'tracker:log_report' %}">
+    <div class="filters__search">
+      <label for="log-q">Search</label>
+      <input type="search" id="log-q" name="q" value="{{ data.query }}"
+             placeholder="User, summary, target or IP address">
+    </div>
+    <div class="filters__field">
+      <label for="log-category">Category</label>
+      <select id="log-category" name="category">
+        <option value="">All categories</option>
+        {% for value, text in categories %}
+          <option value="{{ value }}"{% if data.category == value %} selected{% endif %}>{{ text }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="filters__field">
+      <label for="log-action">Activity</label>
+      <select id="log-action" name="action">
+        <option value="">All activities</option>
+        {% for value, text in actions %}
+          <option value="{{ value }}"{% if data.action == value %} selected{% endif %}>{{ text }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="filters__field">
+      <label for="log-from">Date from</label>
+      <input type="date" id="log-from" name="date_from" value="{{ data.date_from }}">
+    </div>
+    <div class="filters__field">
+      <label for="log-to">Date to</label>
+      <input type="date" id="log-to" name="date_to" value="{{ data.date_to }}">
+    </div>
+    <div class="filters__actions">
+      <button type="submit" class="btn btn--primary">Show</button>
+      {% if data.has_filters %}<a class="btn" href="{% url 'tracker:log_report' %}">Clear</a>{% endif %}
+    </div>
+  </form>
+</section>
+<!-- ------------- End of the code ------------------------------ -->
+
+
+<!-- ------------- Start Code for Log list ----------------- -->
+<section class="panel" aria-labelledby="log-table-title">
+  <div class="panel__head">
+    <h2 id="log-table-title" class="panel__title">Recorded activity</h2>
+    <p class="muted">Newest first &middot; every sign-in, sign-out, refused action and saved change</p>
+  </div>
+
+  <div class="table-wrap">
+    <table class="table cand-table log-table">
+      <thead>
+        <tr>
+          <th scope="col">When</th>
+          <th scope="col">User</th>
+          <th scope="col">Role</th>
+          <th scope="col">IP address</th>
+          <th scope="col">Category</th>
+          <th scope="col">Activity</th>
+          <th scope="col">Details</th>
+          <th scope="col">Target</th>
+          <th scope="col">Candidate</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for entry in data.items %}
+          <tr>
+            <td>{{ entry.created_at|date:"d M Y H:i:s" }}</td>
+            <td>{{ entry.actor_name|default:"-" }}</td>
+            <td>{% if entry.role_label %}{{ entry.role_label }}{% else %}-{% endif %}</td>
+            <td class="log-ip">{{ entry.ip|default:"-" }}</td>
+            <td>{{ entry.category_label }}</td>
+            <td>{{ entry.action_label }}</td>
+            <td class="log-summary">{{ entry.summary }}</td>
+            <td>{% if entry.target %}{{ entry.target }}{% else %}&ndash;{% endif %}</td>
+            <td>
+              {% if entry.sr_no and entry.action != "candidate_delete" %}
+                <a href="{% url 'tracker:candidate_detail' entry.sr_no %}">{{ entry.sr_no }}</a>
+              {% elif entry.sr_no %}{{ entry.sr_no }}{% else %}-{% endif %}
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="9"><p class="empty">{% if data.has_filters %}No activity matches these filters.{% else %}No activity recorded yet.{% endif %}</p></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <!-- ------------- Start Code for Pages ----------------- -->
+  {% if data.pages > 1 %}
+    <nav class="pager" aria-label="Admin Report pages">
+      {% if data.page > 1 %}
+        <a class="btn btn--small" href="?page={{ data.page|add:-1 }}{% if data.query %}&q={{ data.query|urlencode }}{% endif %}{% if data.category %}&category={{ data.category }}{% endif %}{% if data.action %}&action={{ data.action }}{% endif %}{% if data.date_from %}&date_from={{ data.date_from }}{% endif %}{% if data.date_to %}&date_to={{ data.date_to }}{% endif %}">Previous</a>
+      {% endif %}
+      <span class="pager__gap">Page {{ data.page }} of {{ data.pages }}</span>
+      {% if data.page < data.pages %}
+        <a class="btn btn--small" href="?page={{ data.page|add:1 }}{% if data.query %}&q={{ data.query|urlencode }}{% endif %}{% if data.category %}&category={{ data.category }}{% endif %}{% if data.action %}&action={{ data.action }}{% endif %}{% if data.date_from %}&date_from={{ data.date_from }}{% endif %}{% if data.date_to %}&date_to={{ data.date_to }}{% endif %}">Next</a>
+      {% endif %}
+    </nav>
+  {% endif %}
+  <!-- ------------- End of the code ------------------------------ -->
+</section>
+<!-- ------------- End of the code ------------------------------ -->
+{% endblock %}

@@ -14,7 +14,7 @@ from django.shortcuts import redirect, render
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
-from . import login_guard
+from . import login_guard, log_report
 
 logger = logging.getLogger("tracker.auth")
 
@@ -56,6 +56,8 @@ def login_view(request):
         wait = login_guard.locked_seconds(username, ip)
         if wait:
             logger.warning("Sign-in blocked: %s from %s is locked (%s s left)", username or "-", ip or "-", wait)
+            log_report.record(request, "login_locked", f"Sign-in blocked while locked: {username or '-'} ({wait} s left)",
+                              target=username[:150], actor_name=username or "-", ip=ip)
             error = login_guard.lock_message(wait)
         else:
             user = authenticate(request, username=username, password=password)
@@ -65,13 +67,18 @@ def login_view(request):
                     login_guard.clear(user.get_username(), ip)
                 login(request, user)
                 logger.info("Signed in: %s from %s", user.get_username(), ip or "-")
+                log_report.record(request, "login", f"{user.get_username()} signed in", target=user.get_username())
                 return redirect(_next_url(request))
             locked = login_guard.record_failure(username, ip)
             if locked:
                 logger.warning("Sign-in locked after wrong passwords: %s from %s", username or "-", ip or "-")
+                log_report.record(request, "login_locked", f"Sign-in locked after wrong passwords: {username or '-'}",
+                                  target=username[:150], actor_name=username or "-", ip=ip)
                 error = login_guard.lock_message(locked)
             else:
                 logger.info("Wrong password: %s from %s", username or "-", ip or "-")
+                log_report.record(request, "login_failed", f"Wrong password for {username or '-'}",
+                                  target=username[:150], actor_name=username or "-", ip=ip)
                 error = "Wrong username or password."
     return render(request, "tracker/login.html", {
         "page_title": "Sign in",
@@ -98,6 +105,9 @@ def password_change_view(request):
 @require_POST
 def logout_view(request):
     """Sign out (POST only, so another website cannot log the person out)."""
+    if request.user.is_authenticated:
+        log_report.record(request, "logout", f"{request.user.get_username()} signed out",
+                          target=request.user.get_username())
     logout(request)
     return redirect("tracker:login")
 #-------------- End of the code ------------------------------

@@ -55,6 +55,9 @@ urlpatterns = [
     path("reports/export/", views.reports_export, name="reports_export"),
 
     path("activity/", views.activity, name="activity"),
+    # Admin Report / Log Report (Admin only, read only): every portal activity + downloads
+    path("admin-report/", views.log_report_page, name="log_report"),
+    path("admin-report/download/", views.log_report_export, name="log_report_export"),
     # Settings (portal name, team name, default theme, rows per page), data overview and full backup
     path("settings/", views.settings_page, name="settings"),
     path("settings/save/", views.settings_save, name="settings_save"),

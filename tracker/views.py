@@ -19,7 +19,7 @@ from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
-from . import app_settings, audit, backups, data_store, documents, import_export, interviews as interview_schedule, masters, notices, profile as own_profile, reports as report_logic, sql_backup, system_info, users as user_accounts
+from . import app_settings, audit, backups, data_store, documents, import_export, interviews as interview_schedule, log_report, masters, notices, profile as own_profile, reports as report_logic, sql_backup, system_info, users as user_accounts
 from .access import is_admin, require_roles
 from .candidate_rules import (OPTION_FIELDS, REFERRAL_SOURCE, STATUS_FIELDS, clean_candidate, clean_interview_update,
                               clean_status_value)
@@ -289,6 +289,8 @@ def candidates_bulk(request):
 
     if action == "delete":
         if settings.AUTH_ENABLED and not is_admin(request.user):
+            log_report.record(request, "access_denied", "Bulk delete refused for this role",
+                              target=request.path[:150], category="security")
             raise PermissionDenied("Your role does not allow this action.")
         if request.POST.get("confirmed") != "1":
             docs = documents.counts_by_candidate()
@@ -739,6 +741,40 @@ def activity(request):
 #-------------- End of the code ------------------------------
 
 
+#-------------- Start Code for Admin Report / Log Report page (Admin only, read only) -----------------
+@require_roles("Admin")
+def log_report_page(request):
+    """Admin Report / Log Report: every portal activity with who, when and IP address.
+    Read only: rows can only be downloaded (CSV / XLSX / XLS), never changed or cleared."""
+    if not settings.AUTH_ENABLED:
+        return redirect("tracker:dashboard")
+    page = _whole_number(request.GET.get("page", "1")) or 1
+    data = log_report.search(request.GET, page=page)
+    query = log_report.query_string(request.GET)
+    return render(request, "tracker/log_report.html", {
+        "page_title": "Admin Report",
+        "active_nav": "log_report",
+        "data": data,
+        "categories": log_report.category_choices(),
+        "actions": log_report.action_choices(),
+        "export_links": _file_links("tracker:log_report_export", query),
+    })
+
+
+@require_roles("Admin")
+def log_report_export(request):
+    """Download the rows shown on the Admin Report page (all matching rows, not only one page)."""
+    if not settings.AUTH_ENABLED:
+        return redirect("tracker:dashboard")
+    kind = _requested_format(request)
+    headings, rows = log_report.export_rows(request.GET)
+    content = import_export.write_table(kind, headings, rows, text_columns=tuple(range(len(headings))))
+    log_report.record(request, "log_report_download",
+                      f"Downloaded the Admin Report ({len(rows)} rows, {kind.upper()})", category="security")
+    return _download(content, kind, import_export.file_name("Log_Report", kind))
+#-------------- End of the code ------------------------------
+
+
 #-------------- Start Code for Settings page -----------------
 def _settings_page(request, values=None, errors=None):
     """Show the Settings page. values / errors are given when a save was refused (typed values are kept)."""
@@ -950,6 +986,9 @@ def profile_page(request):
         if not errors:
             if request.POST.get("current_password") or request.POST.get("new_password1"):
                 update_session_auth_hash(request, request.user)
+                log_report.record(request, "profile_save", "Profile saved (password changed)", target=request.user.get_username(), category="sign_in")
+            else:
+                log_report.record(request, "profile_save", "Profile saved", target=request.user.get_username(), category="sign_in")
             token = notices.stash(["Profile saved."])
             return redirect(f"{reverse('tracker:profile')}?n={token}")
 

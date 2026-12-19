@@ -689,6 +689,147 @@ def check_auth():
     check(recovered.check_password("AnotherStrong123") and recovered.profile.must_change_password,
           "ensure_admin --force resets the password and forces a change")
 
+    # ---- Admin Report / Log Report (Admin only, permanent, download only) ----
+    #-------------- Start Code for Admin Report checks -----------------
+    import io
+
+    from tracker import log_report
+    from tracker.models import PortalLog
+    # The recovery block above demoted every other Admin and reset recovery_check, so bring
+    # the first Admin back (ordinary Admin account, no forced password change) for this section.
+    UserProfile.objects.filter(user=admin).update(role=UserProfile.ROLE_ADMIN, must_change_password=False)
+    admin.refresh_from_db()
+    admin_client, admin_login = sign_in(admin, password)
+    check(admin_login.status_code == 302, "the Admin signs in for the Admin Report checks")
+
+    check(log_report.enabled() and PortalLog.objects.exists(),
+          "the Admin Report table records activity when a database is used")
+    login_row = PortalLog.objects.filter(action="login", actor_name="check_admin").first()
+    check(login_row is not None and login_row.actor_role == UserProfile.ROLE_ADMIN
+          and login_row.ip == ip and login_row.actor_id == admin.pk,
+          "a successful sign-in is recorded with username, role and IP address")
+    check(PortalLog.objects.filter(action="login_failed", target=victim).exists()
+          and PortalLog.objects.filter(action="login_locked", target=victim).exists(),
+          "wrong passwords and a locked sign-in are recorded")
+    check(PortalLog.objects.filter(action="admin_recovery", category="sign_in",
+                                   target="recovery_check").exists(),
+          "creating or resetting an Admin by recovery is recorded")
+    check(PortalLog.objects.filter(action="candidate_add", sr_no=35, actor_name="check_hr").exists(),
+          "changes recorded in Activity are mirrored into the Admin Report")
+    check(PortalLog.objects.filter(action="document_infected", sr_no=35).exists(),
+          "a refused infected document is in the Admin Report")
+
+    # Fresh clients for the two roles (viewer_client was signed out by the earlier check).
+    fresh_hr, _ = sign_in(hr, "CheckPass123")
+    fresh_viewer, _ = sign_in(viewer, "CheckPass123")
+    check(anonymous.get("/admin-report/", **host).status_code == 302
+          and "/login/" in anonymous.get("/admin-report/", **host)["Location"],
+          "a person who is not signed in is sent to login for the Admin Report")
+    check(fresh_hr.get("/admin-report/", **host).status_code == 403
+          and fresh_viewer.get("/admin-report/", **host).status_code == 403,
+          "Operator (HR) and Viewer cannot open the Admin Report")
+    check(fresh_hr.get("/admin-report/download/?format=csv", **host).status_code == 403
+          and fresh_viewer.get("/admin-report/download/?format=csv", **host).status_code == 403,
+          "Operator (HR) and Viewer cannot download the Admin Report")
+    check(PortalLog.objects.filter(action="access_denied", actor_name="check_hr").exists(),
+          "a refused action is recorded in the Admin Report")
+
+    page_html = admin_client.get("/admin-report/", **host).content.decode()
+    page_body = page_html.split("<tbody>", 1)[1].split("</tbody>", 1)[0]
+    check(admin_client.get("/admin-report/", **host).status_code == 200
+          and "Admin Report / Log Report" in page_html and "Signed in" in page_body
+          and "check_admin" in page_body and ip in page_body,
+          "the Admin sees the recorded activity with user, action and IP address")
+    check("Delete" not in page_html and "Clear report" not in page_html
+          and "Purge" not in page_html,
+          "the Admin Report page has no button to delete or clear records")
+    check(page_html.count("Download report") == 1 and "CSV (.csv)" in page_html
+          and "Excel (.xlsx)" in page_html and "Excel 97-2003 (.xls)" in page_html,
+          "the Admin Report offers a download menu")
+    for route in ("/admin-report/delete/", "/admin-report/clear/", "/admin-report/purge/"):
+        check(admin_client.post(route, **host).status_code == 404,
+              f"there is no delete or clear address ({route})")
+
+    filtered_html = admin_client.get("/admin-report/?q=temporary+password", **host).content.decode()
+    filtered_body = filtered_html.split("<tbody>", 1)[1].split("</tbody>", 1)[0]
+    check("admin_recovery" not in filtered_body and "temporary password" in filtered_body
+          and "Signed in" not in filtered_body,
+          "searching the Admin Report narrows the rows to the matching summaries")
+    category_html = admin_client.get("/admin-report/?category=sign_in", **host).content.decode()
+    category_body = category_html.split("<tbody>", 1)[1].split("</tbody>", 1)[0]
+    check("Signed in" in category_body and "Candidate added" not in category_body,
+          "the category filter shows only that kind of activity")
+    action_html = admin_client.get("/admin-report/?action=login_failed", **host).content.decode()
+    action_body = action_html.split("<tbody>", 1)[1].split("</tbody>", 1)[0]
+    check("Wrong password" in action_body and "Signed in" not in action_body,
+          "the activity filter shows only that action")
+    today = timezone.localdate().isoformat()
+    date_html = admin_client.get(f"/admin-report/?date_from={today}&date_to={today}", **host).content.decode()
+    check("Signed in" in date_html.split("<tbody>", 1)[1].split("</tbody>", 1)[0],
+          "the date range includes today's rows")
+    old_html = admin_client.get("/admin-report/?date_from=2020-01-01&date_to=2020-01-02", **host).content.decode()
+    old_body = old_html.split("<tbody>", 1)[1].split("</tbody>", 1)[0]
+    check("No activity matches" in old_body and "Signed in" not in old_body,
+          "the date range leaves out rows outside it")
+    check("Wrong password" in admin_client.get("/admin-report/?date_from=bad&date_to=also", **host).content.decode(),
+          "a wrong date is ignored instead of failing")
+
+    for kind in ("csv", "xlsx", "xls"):
+        response = admin_client.get(f"/admin-report/download/?format={kind}", **host)
+        check(response.status_code == 200 and "attachment" in response["Content-Disposition"]
+              and "Log_Report" in response["Content-Disposition"],
+              f"the Admin Report downloads as {kind.upper()}")
+    csv_text = admin_client.get("/admin-report/download/?format=csv", **host).content.decode("utf-8-sig")
+    import csv as _csv
+    csv_rows = list(_csv.reader(io.StringIO(csv_text)))
+    check(csv_rows[0] == log_report.EXPORT_HEADINGS, "the downloaded CSV has the report headings")
+    check(len(csv_rows) > 2 and any(row[1] == "check_admin" and row[3] == ip for row in csv_rows[1:]),
+          "the downloaded CSV has the recorded rows with username and IP address")
+    from openpyxl import load_workbook
+    workbook = load_workbook(io.BytesIO(admin_client.get("/admin-report/download/?format=xlsx", **host).content))
+    sheet_rows = list(workbook.active.iter_rows(values_only=True))
+    check(tuple(sheet_rows[0]) == tuple(log_report.EXPORT_HEADINGS) and len(sheet_rows) > 2,
+          "the downloaded XLSX has the report headings and rows")
+    check(PortalLog.objects.filter(action="log_report_download").exists(),
+          "downloading the Admin Report is itself recorded")
+    check(PortalLog.objects.filter(action="log_report_download").first().action_label == "Admin Report downloaded",
+          "the download action has its own label")
+    check(admin_client.get("/admin-report/download/?format=pdf", **host).status_code == 404,
+          "an unknown download type is refused")
+    filtered_csv = admin_client.get("/admin-report/download/?format=csv&q=temporary+password", **host)
+    filtered_text = filtered_csv.content.decode("utf-8-sig")
+    check(filtered_csv.status_code == 200 and "Signed in" not in filtered_text
+          and "temporary password" in filtered_text,
+          "the download uses the same search / filters as the page")
+
+    saved_row = PortalLog.objects.first()
+    saved_row.summary = "changed"
+    changed_refused = False
+    try:
+        saved_row.save()
+    except RuntimeError:
+        changed_refused = True
+    check(changed_refused, "an existing Admin Report row cannot be changed")
+    deleted_refused = False
+    try:
+        saved_row.delete()
+    except RuntimeError:
+        deleted_refused = True
+    check(deleted_refused and PortalLog.objects.filter(pk=saved_row.pk).exists(),
+          "an Admin Report row cannot be deleted")
+
+    saved_hr, _ = sign_in(hr, "CheckPass123")
+    with patch("tracker.log_report.PortalLog.objects.create", side_effect=DatabaseError("report table down")):
+        survived = saved_hr.post("/profile/", {"full_name": "Check HR"}, **host)
+    hr.profile.refresh_from_db()
+    check(survived.status_code == 302 and hr.profile.full_name == "Check HR",
+          "a failing Admin Report table never blocks a save")
+    after_save, _ = sign_in(hr, "CheckPass123")
+    after_save.post("/profile/", {"full_name": "Check HR"}, **host)
+    check(PortalLog.objects.filter(action="profile_save", actor_name="check_hr").exists(),
+          "saving Profile is recorded in the Admin Report")
+    #-------------- End of the code ------------------------------
+
 
 #-------------- End of the code ------------------------------
 

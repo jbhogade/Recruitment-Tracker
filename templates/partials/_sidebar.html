@@ -39,6 +39,10 @@
        href="{% url 'tracker:activity' %}"{% if active_nav == 'activity' %} aria-current="page"{% endif %}>
       Activity
     </a>
+    <a class="nav__item {% if active_nav == 'log_report' %}is-active{% endif %}"
+       href="{% url 'tracker:log_report' %}"{% if active_nav == 'log_report' %} aria-current="page"{% endif %}>
+      Admin Report
+    </a>
     <a class="nav__item {% if active_nav == 'users' %}is-active{% endif %}"
        href="{% url 'tracker:users' %}"{% if active_nav == 'users' %} aria-current="page"{% endif %}>
       Users
