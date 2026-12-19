@@ -128,6 +128,12 @@ def contact_digits(contact):
     return re.sub(r"\D", "", str(contact))
 
 
+def candidate_sr_nos():
+    """The Sr. No. values that still exist (used so History / Admin Report link only to saved candidates)."""
+    with _LOCK:
+        return {int(i["sr_no"]) for i in _read_all()}
+
+
 def existing_keys():
     """Set of (contact digits, interview date) used to stop duplicate entries.
     Returns a dictionary {key: sr_no} so messages can name the existing row."""
@@ -470,6 +476,7 @@ if getattr(settings, "USE_SQL_STORAGE", False):
         "get_candidates": _sql.get_candidates,
         "get_candidate": _sql.get_candidate,
         "contact_digits": _sql.contact_digits,
+        "candidate_sr_nos": _sql.candidate_sr_nos,
         "existing_keys": _sql.existing_keys,
         "add_candidates": _sql.add_candidates,
         "add_candidate": _sql.add_candidate,

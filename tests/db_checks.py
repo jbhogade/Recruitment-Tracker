@@ -828,6 +828,32 @@ def check_auth():
     after_save.post("/profile/", {"full_name": "Check HR"}, **host)
     check(PortalLog.objects.filter(action="profile_save", actor_name="check_hr").exists(),
           "saving Profile is recorded in the Admin Report")
+
+    # ---- A deleted candidate's Sr. No. is plain text in Activity / Admin Report (never a dead link) ----
+    added_person = [p for p in ds.get_candidates() if p["name"] == "From HR"][0]
+    gone_sr = added_person["sr_no"]
+    search = "From+HR"
+    before_delete = admin_client.get(f"/activity/?q={search}", **host).content.decode()
+    check(f'href="/candidates/{gone_sr}/"' in before_delete,
+          "Activity links an existing candidate's Sr. No. to its details page")
+    report_before = admin_client.get(f"/admin-report/?q={search}", **host).content.decode()
+    check(f'href="/candidates/{gone_sr}/"' in report_before,
+          "Admin Report links an existing candidate's Sr. No. to its details page")
+    gone = admin_client.post("/candidates/bulk/",
+                             {"action": "delete", "sel": [str(gone_sr)], "confirmed": "1",
+                              "next": "/candidates/"}, **host)
+    check(gone.status_code == 302 and ds.get_candidate(gone_sr) is None,
+          "the test candidate is deleted for the dead-link check")
+    check(admin_client.get(f"/candidates/{gone_sr}/", **host).status_code == 404,
+          "the deleted candidate's details address is 404")
+    activity_after = admin_client.get(f"/activity/?q={search}", **host).content.decode()
+    flat_activity = "".join(activity_after.split())
+    check(f'href="/candidates/{gone_sr}/"' not in activity_after and f">{gone_sr}<" in flat_activity,
+          "Activity shows a deleted candidate's Sr. No. as plain text (no dead link)")
+    report_after = admin_client.get(f"/admin-report/?q={search}", **host).content.decode()
+    flat_report = "".join(report_after.split())
+    check(f'href="/candidates/{gone_sr}/"' not in report_after and f">{gone_sr}<" in flat_report,
+          "Admin Report shows a deleted candidate's Sr. No. as plain text (no dead link)")
     #-------------- End of the code ------------------------------
 
 

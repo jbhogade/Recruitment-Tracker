@@ -79,6 +79,11 @@ def contact_digits(contact):
     return re.sub(r"\D", "", str(contact))
 
 
+def candidate_sr_nos():
+    """The Sr. No. values that still exist (used so History / Admin Report link only to saved candidates)."""
+    return set(Candidate.objects.values_list("sr_no", flat=True))
+
+
 def existing_keys():
     """{(contact digits, interview date): sr_no} used to stop duplicate entries."""
     return {(contact_digits(person.contact), person.interview_date): person.sr_no
